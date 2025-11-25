@@ -1,6 +1,7 @@
 import * as amqplib from "amqplib";
 import { Buffer } from 'node:buffer';
 import { RabbitMQBase } from "./RabbitMQBase.ts";
+import { RPCRequest, RPCResponse } from "./types.ts";
 
 type RpcHandler = (params: unknown) => Promise<unknown>;
 
@@ -86,23 +87,38 @@ export class TopicWorker extends RabbitMQBase {
   }
   
   private async handleMessage(msg: amqplib.ConsumeMessage) {
-    console.log("Request received")
+    console.info("Request received")
     try {
-      const request = JSON.parse(msg.content.toString());
+      const request: RPCRequest = JSON.parse(msg.content.toString());
       const handler = this.handlers.get(request.method);
 
       if (!handler) throw new Error(`No handler for ${request.method}`);
-      const result = await handler(request.params);
+      
+      const rpcResp: RPCResponse = {
+        success: true
+      }
+
+      try {
+        rpcResp.result = await handler(request.params);
+      } catch (e) {
+        console.error("--- ERROR ---\n", e, "\n--- END ERROR ---")
+
+        rpcResp.success = false;
+        rpcResp.error = {
+          message: e instanceof Error? e.message: String(e),
+          code: (e as any).code || null, // optional: e.g., 'ECONNREFUSED'
+        };
+      }
 
       // reply if requested
-      if (msg.properties.replyTo) {
-        const response = JSON.stringify({ id: request.id, result });
+      msg.properties.replyTo.forEach((replyQName: string) => {  
+        const response = JSON.stringify(rpcResp);
         this.channel?.sendToQueue(
-          msg.properties.replyTo, 
+          replyQName, 
           Buffer.from(response), 
           { correlationId: msg.properties.correlationId }
         );
-      }
+      }); 
     } catch (err) {
       console.error("Error handling message:", err);
     } finally {
