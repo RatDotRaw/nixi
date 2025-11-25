@@ -1,7 +1,8 @@
 import { Message } from "../deps/dialogic/memory/Message.ts";
 import { MessageBuffer } from "../deps/dialogic/memory/MessageBuffer.ts";
-import { api, BaseAgent, mem, utils } from "../deps/dialogic/mod.ts";
+import { api, BaseAgent, BaseAPIChatResponse, mem, utils } from "../deps/dialogic/mod.ts";
 import { Participant } from "../deps/dialogic/memory/mod.ts";
+import APIError from "../deps/dialogic/api/APIError.ts";
 
 export class Nixi extends BaseAgent {
   async initialize() {
@@ -39,7 +40,13 @@ export class Nixi extends BaseAgent {
     mem.insert(msg);
 
     const msgJson = [...this.chatMemory.getAllBuffers()].flatMap(e => e.toJSON()) // get all messages
-    const result = await this.api.chatCompletion(msgJson);
+    let result: BaseAPIChatResponse 
+    try {
+      result = await this.api.chatCompletion(msgJson);
+    } catch (e) {
+      console.log("--- Nixi caught an error!")
+      throw e;
+    }
 
     console.log("--- response ---");
     console.log(result["message"]["content"]);
