@@ -1,0 +1,7 @@
+[submodule "deps/my-deno-module"]
+	path = deps/my-deno-module
+	url = git@ssh.gitgud.io:kronk/dialogic.git
+[submodule "deps/dialogic"]
+	path = deps/dialogic
+	url = git@ssh.gitgud.io:kronk/dialogic.git
+	branch = main
