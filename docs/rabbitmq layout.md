@@ -1,3 +1,4 @@
+```
 Topic Exchange: nixi_topic
 │
 ├── twich.chat
@@ -9,3 +10,22 @@ Topic Exchange: nixi_topic
 │
 ├── host.chat
 └── host.image
+```
+
+## Message payload
+ ```
+ {
+    "uuid": "uuid",
+    "method": "methodName",
+    "error": {
+        "code": 123,
+        "message": ""
+    },
+    "params": {},
+    "result": {},
+    "replyTo": [
+        "queue1",
+        "queue2"
+    ]
+}
+ ```
