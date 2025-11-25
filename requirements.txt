@@ -1,0 +1,4 @@
+--editable ./py-dialogic
+requests
+python-dotenv
+pika
