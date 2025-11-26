@@ -6,8 +6,8 @@ export class RabbitMQBase {
   queueName: string | undefined;
 
   public constructor(
-    protected exchangeName: string,
     protected url: string = "amqp://localhost",
+    protected exchangeName: string,
     protected exchangeType: string = "direct"
   ) {}
 

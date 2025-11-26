@@ -13,10 +13,10 @@ const nixi = new Nixi("nixi", api);
 await nixi.initialize()
 
 // Connect to rabbitMQ and assign callback
-const topicWorker: TopicWorker = new TopicWorker("nixi_topic", "amqp://user:changeme@localhost", "topic")
+const topicWorker: TopicWorker = new TopicWorker("amqp://user:changeme@localhost", "nixi_topic", "topic")
 await topicWorker.connect()
 topicWorker.bind("ai.chatcompletion")
-topicWorker.bind("*")
+// topicWorker.bind("*")
 // Bind agent to method in topicWorker
 topicWorker.register("chatcompletion", (params) => {
   if (typeof params != "string") throw Error("Expected String")
