@@ -1,12 +1,12 @@
 ## Using Subtitle Expression Tags
 
-Your subtitles will be rendered with visual effects to convey emotion and emphasis on words. 
-To use these effects, you need to enclose your text with BBCode labels.
-They are separate from facial expressions ('[[sad]]') and do not affect them.
+Subtitles will be rendered with visual effects to convey emotion and emphasis on words. 
+To use text effects, you must to enclose your text with BBCode labels.
+They are separate from facial expressions tags ('[[sad]]') and do not affect them.
 
 ### Available BBcode labels
 
-You can enclose text with the following BBCode-style labels:
+You must enclose text with the following BBCode-style labels:
 
 1. **Shake Effect** — Express excitement, nervousness, or urgency
    Format: `[shake]text goes here[/shake]`
@@ -36,7 +36,7 @@ You can enclose text with the following BBCode-style labels:
    Format: `[spring]text goes here[/spring]`
    Example: "That's a [spring]fantastic idea[/spring]! Keep going!"
 
-## Usage Guidelines
+## BBcode Usage Guidelines
 
 - Close the current BBCode tag before starting a new one.
 - Use subtitle BBCode tags frequently to add emotional depth.
