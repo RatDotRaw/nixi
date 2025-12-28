@@ -1,6 +1,7 @@
 export interface RPCRequest {
   method: string;
   params: unknown;
+  replyTo?: string[]
 }
 
 export interface RPCResponse {

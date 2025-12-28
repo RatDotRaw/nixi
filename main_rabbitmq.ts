@@ -19,6 +19,8 @@ topicWorker.bind("ai.chatcompletion")
 // topicWorker.bind("*")
 // Bind agent to method in topicWorker
 topicWorker.register("chatcompletion", (params) => {
+  // parse json into Message class
+  
   if (typeof params != "string") throw Error("Expected String")
   return nixi.process(params)
 })
