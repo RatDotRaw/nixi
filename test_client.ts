@@ -1,19 +1,18 @@
 // deno run --allow-env --allow-net --allow-read rabbitmq_pub.ts
 import amqp from "amqplib";
+import { Buffer } from "node:buffer";
 
 const EXCHANGE = "nixi_topic";      // topic exchange name
 const ROUTING_KEY = "ai.chatcompletion";        // routing key (consumer should bind to this)
 const RABBITMQ_URL = "amqp://user:changeme@localhost:5672"; // adjust as needed
 
 async function main() {
-  const conn = await amqp.connect(RABBITMQ_URL, {
-    frameMax: 0x10000, // 65536 bytes, >= 8192
-  });
+  const conn = await amqp.connect(RABBITMQ_URL);
 
   console.log("✅ Connected to RabbitMQ");
 
   const channel = await conn.createChannel();
-  await channel.assertExchange(EXCHANGE, "topic", { durable: true });
+  await channel.assertExchange(EXCHANGE, "topic", { durable: false });
 
   console.log(`📨 Publishing to exchange: ${EXCHANGE}, routingKey: ${ROUTING_KEY}`);
   console.log("⌨️  Type messages, press Ctrl+D to stop");

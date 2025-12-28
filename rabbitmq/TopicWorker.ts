@@ -87,7 +87,12 @@ export class TopicWorker extends RabbitMQBase {
   }
   
   private async handleMessage(msg: amqplib.ConsumeMessage) {
-    console.info("Request received")
+    const channel = this.channel;
+    if (channel == null) {
+      throw new Error("Channel not available to send reply.");
+    }
+    
+    console.info("Request received:", msg.properties.messageId)
     try {
       const request: RPCRequest = JSON.parse(msg.content.toString());
       const handler = this.handlers.get(request.method);
@@ -111,9 +116,11 @@ export class TopicWorker extends RabbitMQBase {
       }
 
       // reply if requested
-      msg.properties.replyTo.forEach((replyQName: string) => {  
+      request.replyTo?.forEach((replyQName: string) => {
+        console.info("replying to:", replyQName, msg.properties.messageId)
         const response = JSON.stringify(rpcResp);
-        this.channel?.sendToQueue(
+        channel.publish(
+          this.exchangeName,
           replyQName, 
           Buffer.from(response), 
           { correlationId: msg.properties.correlationId }
@@ -122,7 +129,7 @@ export class TopicWorker extends RabbitMQBase {
     } catch (err) {
       console.error("Error handling message:", err);
     } finally {
-      this.channel?.ack(msg);
+      channel.ack(msg);
     }
   }
 }
