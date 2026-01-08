@@ -1,7 +1,7 @@
-import { RabbitMQBase } from "./RabbitMQBase.ts";
+import { RabbitMQConn } from "./RabbitMQConn.ts";
 import { Buffer } from 'node:buffer';
 
-export class RabbitMQPublisher extends RabbitMQBase {
+export class RabbitMQPublisher extends RabbitMQConn {
     async publish(routingKey: string, message: string) {
         if (!this.channel) throw new Error("Channel not ready")
         

@@ -3,7 +3,7 @@ import * as amqplib from "amqplib";
 import { Buffer } from "node:buffer";
 
 async function main() {
-  const url = "amqp://nixi_project_rabMQ_PM:YoulNeverGuessThisPasswordAndIllChangeItIfYouDo@localhost:36675",;
+  const url = "amqp://nixi_project_rabMQ_PM:YoulNeverGuessThisPasswordAndIllChangeItIfYouDo@localhost:36675";
   const exchange = "nixi_topic";
   const routingKey = process.argv[2];
   let payload = process.argv[3];

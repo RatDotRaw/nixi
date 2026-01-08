@@ -1,10 +1,10 @@
-import { json } from "node:stream/consumers";
 import { APIFactory } from "./deps/dialogic/api/APIFactory.ts";
 import { BaseAPI } from "./deps/dialogic/api/BaseAPI.ts";
-import { mem, MessageJSONOptions } from "./deps/dialogic/mod.ts"
+import { mem } from "./deps/dialogic/mod.ts"
 import { Nixi } from "./nixi/nixi_agent.ts";
-import { TopicWorker } from "./rabbitmq/TopicWorker.ts";
-import { privateEncrypt } from "node:crypto";
+import * as amqplib from "amqplib"
+import { AgentTaskConsumer } from "./nixi/AgentTaskConsumer.ts";
+
 
 // Create api
 const api: BaseAPI = APIFactory.createAPI({ 
@@ -27,26 +27,13 @@ const nixi = new Nixi(
 await nixi.initialize()
 
 // Connect to rabbitMQ worker
-// and assign callback
-const topicWorker: TopicWorker = new TopicWorker(
-  "amqp://nixi_project_rabMQ_PM:YoulNeverGuessThisPasswordAndIllChangeItIfYouDo@localhost:36675", 
-  "nixi_topic", 
-  "topic")
-await topicWorker.connect()
-topicWorker.bind("ai.chatcompletion")
-// topicWorker.bind("*")
+const connection = await amqplib.connect("amqp://nixi_project_rabMQ_PM:YoulNeverGuessThisPasswordAndIllChangeItIfYouDo@localhost:36675");
+console.log("connected!")
 
-// Bind agent to method in topicWorker
-// create worker func to convert params to correct format
-topicWorker.register("chatcompletion", 
-  async (params: unknown) => {
-    console.log("params:", typeof params, params)
-    if (typeof params != "object" || params === null) 
-      throw Error("Missing parameters")
-
-    const queryMsg = chatRegistry.deserializeMessage(params as MessageJSONOptions)
-    const respMsg = await nixi.process(queryMsg)
-    return Promise.resolve(respMsg.toJSON())
-  }
+const agentTaskConsumer: AgentTaskConsumer = new AgentTaskConsumer(
+  nixi,
+  connection,
+  "nixi_topic"
 )
-topicWorker.listen()
+
+agentTaskConsumer.connect(["ai.chatcompletion"])

@@ -6,6 +6,7 @@ export interface RPCRequest {
 
 export interface RPCResponse {
   success: boolean,
+  done?: boolean       // if client should expect more messages
   result?: any,        // only present if success: true
   error?: {
     message: string,   // required
