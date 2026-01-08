@@ -1,6 +1,6 @@
 # Using Subtitle Expression Tags
 
-Subtitles will be rendered with visual effects to convey emotion and emphasis on words. 
+Text will be rendered with visual effects to convey emotion and emphasis on words. 
 To use text effects, you must to enclose your text with BBCode labels.
 They are separate from facial expressions tags ('[[sad]]') and do not affect them.
 

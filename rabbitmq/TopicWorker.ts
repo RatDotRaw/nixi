@@ -91,8 +91,11 @@ export class TopicWorker extends RabbitMQBase {
     if (channel == null) {
       throw new Error("Channel not available to send reply.");
     }
+    // if (!msg.properties.) {
+    //   throw new Error
+    // }
     
-    console.info("Request received:", msg.properties.messageId)
+    console.info("Request received with id:", msg.properties.messageId)
     try {
       const request: RPCRequest = JSON.parse(msg.content.toString());
       const handler = this.handlers.get(request.method);
@@ -103,6 +106,7 @@ export class TopicWorker extends RabbitMQBase {
         success: true
       }
 
+      // run handler function
       try {
         rpcResp.result = await handler(request.params);
       } catch (e) {
@@ -115,7 +119,7 @@ export class TopicWorker extends RabbitMQBase {
         };
       }
 
-      // reply if requested
+      // reply with handler results if requested
       request.replyTo?.forEach((replyQName: string) => {
         console.info("replying to:", replyQName, msg.properties.messageId)
         const response = JSON.stringify(rpcResp);
