@@ -33,7 +33,7 @@ export class Nixi extends BaseAgent {
     mem.insert(msg)
   }
 
-  async process(input: Message): Promise<string> {
+  async process(input: Message): Promise<Message> {
     const sys: MessageBuffer = this.chatRegistry.getBuffer("system")
     const mem: MessageBuffer = this.chatRegistry.getBuffer("messages")
     const user: Participant = this.chatRegistry.getParticipant("user")!
@@ -51,12 +51,13 @@ export class Nixi extends BaseAgent {
       throw e;
     }
 
-    console.log("--- response ---");
-    console.log(result["message"]["content"]);
+    // api result to message
+    const newMessage: Message = new Message({ content: result["message"]["content"], participant: nixi })
+    console.log("--- response --- \n", result["message"]["content"], "\n---");
 
-    mem.insert(new Message({ content: result["message"]["content"], participant: nixi }))
+    mem.insert(newMessage)
 
-    return result["message"]["content"];
+    return newMessage;
   }
 
   public override exit(): void { }

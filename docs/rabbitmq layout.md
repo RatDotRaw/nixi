@@ -37,16 +37,22 @@ interface RPCResponse {
   }
 }
 ```
-For **ai.chatcompletion** **ai.steamchatcompletion**:
+
+### For **ai.chatcompletion** **ai.steamchatcompletion**:
 
 Sending a request:
 ```
 interface RPCRequest {
   method: string;
+  replyTo?: Array[string] // name of queue to reply to
   params: {
-    sender: string, // Must match an existing participant name.
-    content: string,
-    img: string[]   // list of Base64 strings
+    content: string; // required
+    role?: string; // optional
+    participantId?: string, // optional
+    participantName?: string // optional
+    uuid?: string;
+    images?: string[]; // Base64 encoded string
+    timestamp?: string; // ISO string for JSON serialization
   };
 }
 ```
@@ -55,9 +61,14 @@ Receiving a request:
 ```
 interface RPCResponse {
   success: boolean,
-  result?: {         // only present if success: true
-    sender: string,
-    content: string
+  result?: {
+    content: string; // required
+    role?: string; // optional
+    participantId?: string, // optional
+    participantName?: string // optional
+    uuid?: string;
+    images?: string[]; // Base64 encoded string
+    timestamp?: string; // ISO string for JSON serialization
   },
   error?: {
     message: string, // required

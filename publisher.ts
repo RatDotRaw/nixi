@@ -3,15 +3,27 @@ import * as amqplib from "amqplib";
 import { Buffer } from "node:buffer";
 
 async function main() {
-  const url = "amqp://user:changeme@localhost";
+  const url = "amqp://nixi_project_rabMQ_PM:YoulNeverGuessThisPasswordAndIllChangeItIfYouDo@localhost:36675",;
   const exchange = "nixi_topic";
   const routingKey = process.argv[2];
-  const payload = process.argv[3];
+  let payload = process.argv[3];
 
-  if (!routingKey || !payload) {
+  if (!routingKey) {
     console.error("Usage: deno publisher.ts <routingKey> <jsonString>");
     process.exit(1);
   }
+  if (!payload) {
+    // preprogrammed payload
+    payload = JSON.stringify({ 
+      method: "chatcompletion", 
+      replyTo: ["testchannel"],
+      params: { 
+        role: "user", 
+        content: "sorry say again, i didn't hear."
+      } 
+    })
+  }
+
 
   try {
     const conn = await amqplib.connect(url);
