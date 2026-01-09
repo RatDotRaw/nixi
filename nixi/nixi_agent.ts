@@ -12,8 +12,8 @@ export class Nixi extends BaseAgent {
 
     // load persona prompts
     const persona = await utils.loadPrompt("persona.md", "./data/prompts");
-    const expressions = await utils.loadPrompt("bbcode-xml.md", "./data/prompts");
-    const bbcode = await utils.loadPrompt("emotions.md", "./data/prompts");
+    const expressions = await utils.loadPrompt("emotions.md", "./data/prompts");
+    const bbcode = await utils.loadPrompt("bbcode-xml.md", "./data/prompts");
     system.insert(new Message({ content: "/no_think", role: "system"}))
     system.insert(new Message({ content: persona, role: "system" }));
     system.insert(new Message({ content: expressions, role: "system" }));
@@ -24,8 +24,6 @@ export class Nixi extends BaseAgent {
     const nixi: Participant = new Participant("nixi", "assistant")
     this.chatRegistry.participants.add(user)
     this.chatRegistry.participants.add(nixi)
-    
-    // connect and create RabbitMQ channels
   }
 
   public addMessage(msg: Message): void {
@@ -41,7 +39,7 @@ export class Nixi extends BaseAgent {
 
     // add message
     mem.insert(input);
-
+    
     const msgJson = [...this.chatRegistry.getAllBuffers()].flatMap(e => e.toJSON()) // get all messages
     let result: BaseAPIChatResponse 
     try {
@@ -50,15 +48,39 @@ export class Nixi extends BaseAgent {
       console.log("--- Nixi caught an error!")
       throw e;
     }
-
+    
+    var newRawMessage: string = this.filterTagNewlines(result["message"]["content"])
+    
     // api result to message
-    const newMessage: Message = new Message({ content: result["message"]["content"], participant: nixi })
-    console.log("--- response --- \n", result["message"]["content"], "\n---");
-
+    const newMessage: Message = new Message({ content: newRawMessage, participant: nixi })
+    console.log("--- response --- \n", newRawMessage, "\n---");
+    
+    // add message
+    // mem.insert(input);
     mem.insert(newMessage)
 
     return newMessage;
   }
+
+
+  filterTagNewlines(input: string): string {
+    let output = input;
+    let changesMade = false;
+
+    output = output.replace(/(\[\[.*?\]\])\n/g, (match, tag) => {
+      changesMade = true;
+      return tag + ' ';
+    });
+
+    if (changesMade) {
+      console.log('Replaced newline after tag(s) with a space.');
+    } else {
+      console.log('No newlines after tags found.');
+    }
+
+    return output;
+  }
+
 
   public override exit(): void { }
 }

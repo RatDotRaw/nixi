@@ -9,7 +9,7 @@ import { AgentTaskConsumer } from "./nixi/AgentTaskConsumer.ts";
 // Create api
 const api: BaseAPI = APIFactory.createAPI({ 
   type: 'Ollama', 
-  model: 'qwen3:8b', 
+  model: 'ministral-3:8b', 
   baseURL: 'http://127.0.0.1:11434'
 });
 
