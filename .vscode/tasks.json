@@ -15,6 +15,21 @@
             "runOptions": {
                 "runOn": "folderOpen"
             }
+        },
+        {
+            "label": "Start rabbitMQ Server",
+            "type": "shell",
+            // Use ~/ for home or ../ to go up from your project root
+            "command": "cd ~/Documents/docker/rabbitMQ && podman-compose down && podman-compose up",
+            "isBackground": true,
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "group": "servers"
+            },
+            "runOptions": {
+                "runOn": "folderOpen"
+            }
         }
     ]
 }

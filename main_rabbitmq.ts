@@ -1,6 +1,6 @@
 import { APIFactory } from "./deps/dialogic/api/APIFactory.ts";
 import { BaseAPI } from "./deps/dialogic/api/BaseAPI.ts";
-import { mem } from "./deps/dialogic/mod.ts"
+import { mem, Participant } from "./deps/dialogic/mod.ts"
 import { Nixi } from "./nixi/nixi_agent.ts";
 import * as amqplib from "amqplib"
 import { AgentTaskConsumer } from "./nixi/AgentTaskConsumer.ts";
@@ -9,13 +9,13 @@ import { AgentTaskConsumer } from "./nixi/AgentTaskConsumer.ts";
 // Create api
 const api: BaseAPI = APIFactory.createAPI({ 
   type: 'Ollama', 
-  model: 'ministral-3:8b', 
+  model: 'ministral-3:14b', 
   baseURL: 'http://127.0.0.1:11434'
 });
 
 // create participant set, chatRegistry and agent. This allows us to use these seperately later. 
-const participants: Set<mem.Participant> = new Set([
-  new mem.Participant("nixi", "assistant")
+const participants: Set<Participant> = new Set([
+  {name: "nixi", role: "assistant"}
 ])
 const chatRegistry = new mem.ChatRegistry(participants)
 const nixi = new Nixi(

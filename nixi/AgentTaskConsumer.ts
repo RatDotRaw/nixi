@@ -1,9 +1,10 @@
-import { BaseAgent, MessageJSONOptions } from "../deps/dialogic/mod.ts";
+import { BaseAgent, Message, MessageJSONOptions, Role } from "../deps/dialogic/mod.ts";
 import * as amqplib from "amqplib"
 import { RPCRequest, RPCResponse } from "../rabbitmq/types.ts";
-import { ChatRegistry, Message } from "../deps/dialogic/memory/mod.ts";
+import { ChatRegistry } from "../deps/dialogic/memory/mod.ts";
 import { Buffer } from "node:buffer";
-import { privateEncrypt } from "node:crypto";
+import { Nixi } from "./nixi_agent.ts";
+import { resolvePtr } from "node:dns";
  
 export class AgentTaskConsumer {
     channel: amqplib.Channel | null = null
@@ -58,7 +59,6 @@ export class AgentTaskConsumer {
         if (this.channel === null) 
             throw new Error("Channel is null, run connect() first");
         
-        console.log("message received:", msg.fields.routingKey)
         
         try {
             
@@ -66,10 +66,13 @@ export class AgentTaskConsumer {
             const request: RPCRequest = JSON.parse(msg.content.toString());
             const method = request.method
             const params: unknown = request.params
+            console.log(`message received: ${msg.fields.routingKey}:${method}`)
             
             // route to correct handlers
-            if (method == "chatcompletion") {
+            if (method == "chatCompletion") {
                 await this.chatCompletion(msg, params)
+            } else if (method == "chatStreamCompletion") {
+                await this.chatStreamCompletion(msg, params)
             }
         } catch (error) {
             console.error("Task failed:", error)
@@ -82,38 +85,8 @@ export class AgentTaskConsumer {
         }
     }
 
-    async chatCompletion(msg: amqplib.ConsumeMessage, params: unknown) {
-        if (typeof params != "object" || params === null) 
-            throw Error("Missing parameters: "+ params)
-
-        // if (this.is_agent_bussy) {
-        //     return
-        // }
-        
-        const queryMsg = this.chatRegistry.deserializeMessage(params as MessageJSONOptions)
-        const respMsg: Message = await this.agent.process(queryMsg)
-
-        const rpcResponse: RPCResponse = {
-            success: true,
-            done: true,
-            result: respMsg.toJSON()
-        }
-
-        // send to default channel
-        this.sendRPCResponse(
-            msg,
-            "testchannel", 
-            rpcResponse,
-            true
-        )
-
-        // send replyto back to requested queue
-        if (msg.properties.replyTo) {
-            this.sendResponseToReplyQueue(msg, rpcResponse);
-        }
-    }
-
-    private sendRPCResponse(originalMsg: amqplib.ConsumeMessage, routingKey: string, msg: RPCResponse, done: boolean, options: amqplib.Options.Publish = {}) {
+    //#region helpers??
+    private sendRPCResponse(originalMsg: amqplib.ConsumeMessage, routingKey: string, msg: RPCResponse, done: boolean = true, options: amqplib.Options.Publish = {}) {
         const { correlationId } = originalMsg.properties;
         const json = JSON.stringify(msg)
 
@@ -129,7 +102,7 @@ export class AgentTaskConsumer {
         )
     }
 
-    private sendResponseToReplyQueue(originalMsg: amqplib.ConsumeMessage, msg: RPCResponse, options: amqplib.Options.Publish = {}) {
+    private sendResponseToReplyQueue(originalMsg: amqplib.ConsumeMessage, msg: RPCResponse, done: boolean = true, options: amqplib.Options.Publish = {}) {
         const { replyTo, correlationId } = originalMsg.properties;
 
         if (!replyTo) {
@@ -148,4 +121,70 @@ export class AgentTaskConsumer {
             } // Include the ID so the sender knows which request this is
         );
     }
+    //#endregion
+
+    async chatCompletion(msg: amqplib.ConsumeMessage, params: object) {
+        // Basic guard: must be a non-null object
+        if (typeof params !== "object" || params === null) {
+          throw new Error("Missing or invalid parameters: " + String(params));
+        }
+      
+        const paramObj = params as Record<string, unknown>; // Safe cast for quick access
+      
+        const content = typeof paramObj.content === 'string' ? paramObj.content : '';
+        const role = typeof paramObj.role === 'string' ? paramObj.role as Role : undefined;
+      
+        const queryMsg: Message = { content, roleOverride: role };
+        const respMsg: Message = await this.agent.process(queryMsg)
+
+        const rpcResponse: RPCResponse = {
+            success: true,
+            done: true,
+            result: respMsg
+        }
+
+        // send to default channel
+        this.sendRPCResponse(
+            msg,
+            "testchannel", 
+            rpcResponse,
+            true
+        )
+
+        // send replyto back to requested queue
+        if (msg.properties.replyTo) {
+            this.sendResponseToReplyQueue(msg, rpcResponse, true);
+        }
+    }
+
+    async chatStreamCompletion(msg: amqplib.ConsumeMessage, params: object) {
+        if (typeof params !== "object" || params === null) {
+          // Basic guard: must be a non-null object
+          throw new Error("Missing or invalid parameters: " + String(params));
+        }
+
+        const paramObj = params as Record<string, unknown>; // Safe cast for quick access
+        
+        const content = typeof paramObj.content === 'string' ? paramObj.content : '';
+        const role = typeof paramObj.role === 'string' ? paramObj.role as Role : undefined;
+      
+        const queryMsg: Message = { content, roleOverride: role };
+        if (this.agent instanceof Nixi) {   
+            for await (const respMsg of this.agent.processStreamBySentence(queryMsg)) {
+                console.log(respMsg)
+                const rpcResponse: RPCResponse = {
+                    success: true,
+                    done: false,
+                    result: respMsg
+                }
+                this.sendRPCResponse(msg, "testchannel", rpcResponse);
+            }
+
+            this.sendRPCResponse(msg, "testchannel", {
+                success: true,
+                done: true
+            })
+        }
+    }
+
 }
