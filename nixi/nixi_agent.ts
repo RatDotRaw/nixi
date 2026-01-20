@@ -38,7 +38,7 @@ export class Nixi extends BaseAgent {
   async process(input: Message): Promise<Message> {
     const nixi: Participant = this.chatRegistry.getParticipant("nixi")!
     
-    const msgJson: Message[] = this.preProcess(input)
+    const msgJson: Message[] = this.buildMessageHistory(input)
     
     let result: BaseAPIChatResponse 
     try {
@@ -64,12 +64,14 @@ export class Nixi extends BaseAgent {
     const sentenceEndRegex = /[.!?](?:\s|$)/;
     let buffer: string = '';
 
-    const msgJson: Message[] = this.preProcess(input)
+    const msgJson: Message[] = this.buildMessageHistory(input)
+    let completeMessage: Message = { content: "", participant: agent } 
 
     try {
       for await (const chunk of this.api.streamChatCompletion(msgJson)) {
         if (chunk.message?.content) {
           buffer += chunk.message.content;
+          completeMessage.content += chunk.message.content
         
           // Extract and yield complete sentences
           while (sentenceEndRegex.test(buffer)) {
@@ -97,13 +99,17 @@ export class Nixi extends BaseAgent {
           participant: agent
         }
       }
+
+      // finally run post process
+      this.postProcess(input, completeMessage)
+      this.postResponseChecks(completeMessage)
     } catch (e) {
       console.error("--- Nixi caught an error!")
       throw e
     }
   }
 
-  preProcess(input:Message): Message[] {
+  buildMessageHistory(input:Message): Message[] {
     const sys: MessageBuffer = this.chatRegistry.getBuffer("system")
     const mem: MessageBuffer = this.chatRegistry.getBuffer("messages")
     

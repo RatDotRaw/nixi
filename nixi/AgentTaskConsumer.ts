@@ -169,21 +169,27 @@ export class AgentTaskConsumer {
         const role = typeof paramObj.role === 'string' ? paramObj.role as Role : undefined;
       
         const queryMsg: Message = { content, roleOverride: role };
-        if (this.agent instanceof Nixi) {   
+        if (this.agent instanceof Nixi) {
+            let lastResponse: Message | undefined 
             for await (const respMsg of this.agent.processStreamBySentence(queryMsg)) {
                 console.log(respMsg)
-                const rpcResponse: RPCResponse = {
-                    success: true,
-                    done: false,
-                    result: respMsg
+                if (lastResponse !== undefined) {
+                    const rpcResponse: RPCResponse = {
+                        success: true,
+                        done: false,
+                        result: lastResponse
+                    }
+                    this.sendRPCResponse(msg, "testchannel", rpcResponse);
                 }
-                this.sendRPCResponse(msg, "testchannel", rpcResponse);
+                lastResponse = respMsg
             }
-
-            this.sendRPCResponse(msg, "testchannel", {
-                success: true,
-                done: true
-            })
+            // send final response with done: true
+            if (lastResponse !== undefined) {
+                this.sendRPCResponse(msg, "testchannel", {
+                    success: true,
+                    done: true
+                })
+            }
         }
     }
 
