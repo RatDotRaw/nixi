@@ -1,10 +1,9 @@
-import { BaseAgent, Message, MessageJSONOptions, Role } from "../deps/dialogic/mod.ts";
+import { BaseAgent, Message, MessageContext, MessageJSONOptions, MiddlewareAgent, Role } from "../deps/dialogic/mod.ts";
 import * as amqplib from "amqplib"
 import { RPCRequest, RPCResponse } from "../rabbitmq/types.ts";
 import { ChatRegistry } from "../deps/dialogic/memory/mod.ts";
 import { Buffer } from "node:buffer";
 import { Nixi } from "./nixi_agent.ts";
-import { resolvePtr } from "node:dns";
  
 export class AgentTaskConsumer {
     channel: amqplib.Channel | null = null
@@ -13,7 +12,7 @@ export class AgentTaskConsumer {
     chatRegistry: ChatRegistry
     
     constructor( 
-        protected agent: BaseAgent,
+        protected agent: BaseAgent|MiddlewareAgent,
         protected rabbitMQConnection: amqplib.ChannelModel,
         protected exchangeName: string = "nixi_topic"
     ) { 
@@ -59,9 +58,7 @@ export class AgentTaskConsumer {
         if (this.channel === null) 
             throw new Error("Channel is null, run connect() first");
         
-        
         try {
-            
             // decode the body
             const request: RPCRequest = JSON.parse(msg.content.toString());
             const method = request.method
@@ -135,7 +132,7 @@ export class AgentTaskConsumer {
         const role = typeof paramObj.role === 'string' ? paramObj.role as Role : undefined;
       
         const queryMsg: Message = { content, roleOverride: role };
-        const respMsg: Message = await this.agent.process(queryMsg)
+        const respMsg: Message = await this.agent.act(queryMsg)
 
         const rpcResponse: RPCResponse = {
             success: true,
@@ -170,8 +167,8 @@ export class AgentTaskConsumer {
       
         const queryMsg: Message = { content, roleOverride: role };
         if (this.agent instanceof Nixi) {
-            let lastResponse: Message | undefined 
-            for await (const respMsg of this.agent.processStreamBySentence(queryMsg)) {
+            let lastResponse: Message | MessageContext | undefined 
+            for await (const respMsg of this.agent.actStream(queryMsg)) {
                 console.log(respMsg)
                 if (lastResponse !== undefined) {
                     const rpcResponse: RPCResponse = {
@@ -184,13 +181,18 @@ export class AgentTaskConsumer {
                 lastResponse = respMsg
             }
             // send final response with done: true
+            console.log({
+                    success: true,
+                    done: true,
+                    result: lastResponse
+                })
             if (lastResponse !== undefined) {
                 this.sendRPCResponse(msg, "testchannel", {
                     success: true,
-                    done: true
+                    done: true,
+                    result: lastResponse
                 })
             }
         }
     }
-
 }

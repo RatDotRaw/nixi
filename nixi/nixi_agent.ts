@@ -1,10 +1,16 @@
+import { maxHeaderSize } from "node:http";
 import { MessageBuffer } from "../deps/dialogic/memory/MessageBuffer.ts";
-import { BaseAgent, BaseAPIChatResponse, utils } from "../deps/dialogic/mod.ts";
-import { Participant, Message } from "../deps/dialogic/types/index.ts"
+import { BaseAPIChatResponse, MiddlewareAgent, utils } from "../deps/dialogic/mod.ts";
+import { Participant, Message, InputMiddleware, ChunkMiddleware, CompleteMiddleware, MessageContext } from "../deps/dialogic/types/index.ts"
+import { isContext } from "node:vm";
 
-export class Nixi extends BaseAgent {
+export class Nixi extends MiddlewareAgent {
   max_Words_in_sentence: number = 70
-  
+
+  inputMiddelware: InputMiddleware[] = []
+  chunkMiddleware: ChunkMiddleware[] = []
+  outputMiddleware: CompleteMiddleware[] = []
+
   async initialize() {
     // initialize different message buffers
     const system: MessageBuffer = this.chatRegistry.createBuffer("system");
@@ -26,8 +32,8 @@ export class Nixi extends BaseAgent {
     this.chatRegistry.participants.add(user)
     this.chatRegistry.participants.add(nixi)
 
-    // test if participants are registered
-    msgs.getMessages()
+    // assing middlewares
+    
   }
 
   public addMessage(msg: Message): void {
@@ -35,7 +41,7 @@ export class Nixi extends BaseAgent {
     mem.addRawMsg(msg)
   }
 
-  async process(input: Message): Promise<Message> {
+  async act(input: Message): Promise<MessageContext> {
     const nixi: Participant = this.chatRegistry.getParticipant("nixi")!
     
     const msgJson: Message[] = this.buildMessageHistory(input)
@@ -47,31 +53,77 @@ export class Nixi extends BaseAgent {
       console.log("--- Nixi caught an error!")
       throw e;
     }
-    var newRawMessage: string = this.filterTagNewlines(result["message"]["content"])
     
-    // api result to message
+    var newRawMessage: string = this.filterTagNewlines(result["message"]["content"])
     const newMessage: Message = { content: newRawMessage, participant: nixi }
+
+    const respCxt: MessageContext = {
+      msgInput: input,
+      processedInput: input, // change after implementing inputMiddleware
+
+      message: newMessage,
+      rawMessage: result.message.content,
+      thinking: result.message.thinking ?? undefined,
+      isStreaming: false,
+      isComplete: true
+    }
+
+    // api result to message
     console.error("--- response --- \n", newRawMessage, "\n---");
     
-    this.postProcess(input, newMessage)
-    this.postResponseChecks(newMessage)
+    // this.postProcess(input, newMessage)
+    // this.postResponseChecks(newMessage)
 
-    return newMessage;
+    return respCxt;
   }
 
-  async *processStreamBySentence(input: Message): AsyncGenerator<Message> {
+  async *actStream(input: Message): AsyncGenerator<MessageContext> {
     const agent: Participant = this.chatRegistry.getParticipant("nixi")!
     const sentenceEndRegex = /[.!?](?:\s|$)/;
-    let buffer: string = '';
 
     const msgJson: Message[] = this.buildMessageHistory(input)
-    let completeMessage: Message = { content: "", participant: agent } 
 
+    const respCxt: MessageContext = {
+      msgInput: input,
+      processedInput: input, // change after implementing inputMiddleware
+
+      message: { content: "", participant: agent },
+      rawMessage: '',
+      thinking: '',
+      isStreaming: true,
+      isComplete: false
+    }
+
+    let buffer: string = '';
+    let thinkBuffer: string = ''
     try {
       for await (const chunk of this.api.streamChatCompletion(msgJson)) {
+        respCxt.chunk = ''
+        respCxt.thinkingChunk = ''
+
+        if (chunk.message.thinking) {
+          thinkBuffer += chunk.message.thinking
+
+          // Extract and yield complete sentences
+          while (sentenceEndRegex.test(thinkBuffer)) {
+            const match = thinkBuffer.match(sentenceEndRegex);
+            if (!match) break;
+          
+            const endIndex = match.index! + match[0].length;
+            const sentence = thinkBuffer.slice(0, endIndex).trim();
+            thinkBuffer = thinkBuffer.slice(endIndex);
+          
+            respCxt.thinkingChunk = sentence
+            respCxt.thinking += sentence
+
+            if (sentence) {
+              yield { ...respCxt }
+            }
+          }
+        }
+
         if (chunk.message?.content) {
           buffer += chunk.message.content;
-          completeMessage.content += chunk.message.content
         
           // Extract and yield complete sentences
           while (sentenceEndRegex.test(buffer)) {
@@ -82,27 +134,47 @@ export class Nixi extends BaseAgent {
             const sentence = buffer.slice(0, endIndex).trim();
             buffer = buffer.slice(endIndex);
           
+            respCxt.chunk = sentence
+            respCxt.rawMessage += sentence
+
             if (sentence) {
-              yield {
-                content: sentence,
-                participant: agent
-              } 
+              yield { ...respCxt }
             }
           }
         }
       }
       
-      // Flush remaining buffer after stream completes
+      // Flush remaining buffers after stream completes
+      let extraYield: boolean = false
+      if (thinkBuffer) {
+        respCxt.thinkingChunk = thinkBuffer
+        respCxt.thinking += thinkBuffer
+        extraYield = true
+      }
       if (buffer.trim()) {
-        yield {
-          content: buffer.trim(),
-          participant: agent
-        }
+        respCxt.chunk = buffer.trim()
+        respCxt.rawMessage += buffer.trim()
+        extraYield = true
+      }
+
+      if (respCxt.message.content == '') {
+        respCxt.message.content = respCxt.rawMessage
+      }
+
+      // yield one final response with isComplete set true
+      if (extraYield){
+        respCxt.isComplete = true
+        yield { ...respCxt }
+      } else {
+        respCxt.chunk = ''
+        respCxt.thinkingChunk = ''
+        respCxt.isComplete = true
+        yield { ...respCxt }
       }
 
       // finally run post process
-      this.postProcess(input, completeMessage)
-      this.postResponseChecks(completeMessage)
+      // this.postProcess(input, completeMessage)
+      this.postResponseChecks(respCxt.message)
     } catch (e) {
       console.error("--- Nixi caught an error!")
       throw e
@@ -123,6 +195,27 @@ export class Nixi extends BaseAgent {
     return msgJson
   }
 
+  private runInputMiddleware(ctx: MessageContext): MessageContext {
+    for (const mw of this.inputMiddelware) {
+      ctx = mw.process(ctx)
+    }
+    return ctx
+  }
+
+  private async runChunkPipeline(ctx: MessageContext): Promise<MessageContext> {
+    for (const mw of this.chunkMiddleware) {
+      if (mw.processChunk) ctx = await mw.processChunk(ctx)
+    }
+    return ctx
+  }
+  
+  private async runCompletePipeline(ctx: MessageContext): Promise<MessageContext> {
+    for (const mw of this.outputMiddleware) {
+      if (mw.processComplete) ctx = await mw.processComplete(ctx)
+    }
+    return ctx
+  }
+
   postProcess(input: Message, newMessage: Message) {
     const mem: MessageBuffer = this.chatRegistry.getBuffer("messages")
 
@@ -137,10 +230,15 @@ export class Nixi extends BaseAgent {
     const wordcount = this.countVisibleWords(message.content)
     if (wordcount > this.max_Words_in_sentence) {
       console.log(`Word count exceeded: ${wordcount}/${this.max_Words_in_sentence}, adding penalty system message...`)
-      mem.addRoleMessage("system", `Your current response is considered long (${wordcount} words). Unless needed, aim under ${this.max_Words_in_sentence}, .`)
+      mem.addRoleMessage("system", `Your current response is considered long (${wordcount} words). For regular messages, aim under ${this.max_Words_in_sentence}.`)
     }
   }
 
+  /**
+   * Remove newlines right after emotion tag. 
+   * @param input 
+   * @returns 
+   */
   filterTagNewlines(input: string): string {
     let output = input;
     let changesMade = false;
