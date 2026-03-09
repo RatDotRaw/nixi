@@ -79,106 +79,88 @@ export class Nixi extends MiddlewareAgent {
 
   async *actStream(input: Message): AsyncGenerator<MessageContext> {
     const agent: Participant = this.chatRegistry.getParticipant("nixi")!
-    const sentenceEndRegex = /[.!?](?:\s|$)/;
-
     const msgJson: Message[] = this.buildMessageHistory(input)
 
     const respCxt: MessageContext = {
       msgInput: input,
       processedInput: input, // change after implementing inputMiddleware
-
       message: { content: "", participant: agent },
-      rawMessage: '',
-      thinking: '',
-      isStreaming: true,
+      rawMessage: '', // accumulate entire message
+      thinking: '', // accumulate entire message
+      isStreaming: true, // simce this is a streaming response, its always true
       isComplete: false
     }
 
-    let buffer: string = '';
-    let thinkBuffer: string = ''
     try {
+      let buffer: string = '';
+      let thinkBuffer: string = ''
+      let lastRespCxt: MessageContext | undefined = undefined
       for await (const chunk of this.api.streamChatCompletion(msgJson)) {
         respCxt.chunk = ''
         respCxt.thinkingChunk = ''
 
+        if (lastRespCxt) yield lastRespCxt
+
         if (chunk.message.thinking) {
           thinkBuffer += chunk.message.thinking
-
-          // Extract and yield complete sentences
-          while (sentenceEndRegex.test(thinkBuffer)) {
-            const match = thinkBuffer.match(sentenceEndRegex);
-            if (!match) break;
-          
-            const endIndex = match.index! + match[0].length;
-            const sentence = thinkBuffer.slice(0, endIndex).trim();
-            thinkBuffer = thinkBuffer.slice(endIndex);
-          
-            respCxt.thinkingChunk = sentence
-            respCxt.thinking += sentence
-
-            if (sentence) {
-              yield { ...respCxt }
-            }
-          }
+          const segments = this.splitSentence(thinkBuffer)
+          thinkBuffer = segments.pop() || '' 
+          respCxt.thinkingChunk = segments.join(' ')
+          respCxt.thinking += segments.join(' ')
+        }
+        if (chunk.message.content) {
+          buffer += chunk.message.content
+          const segments = this.splitSentence(buffer)
+          buffer = segments.pop() || '' 
+          respCxt.chunk = segments.join(' ')
+          respCxt.rawMessage += segments.join(' ')
         }
 
-        if (chunk.message?.content) {
-          buffer += chunk.message.content;
-        
-          // Extract and yield complete sentences
-          while (sentenceEndRegex.test(buffer)) {
-            const match = buffer.match(sentenceEndRegex);
-            if (!match) break;
-          
-            const endIndex = match.index! + match[0].length;
-            const sentence = buffer.slice(0, endIndex).trim();
-            buffer = buffer.slice(endIndex);
-          
-            respCxt.chunk = sentence
-            respCxt.rawMessage += sentence
-
-            if (sentence) {
-              yield { ...respCxt }
-            }
-          }
-        }
+        lastRespCxt = structuredClone(respCxt)
       }
       
       // Flush remaining buffers after stream completes
-      let extraYield: boolean = false
-      if (thinkBuffer) {
-        respCxt.thinkingChunk = thinkBuffer
-        respCxt.thinking += thinkBuffer
-        extraYield = true
-      }
-      if (buffer.trim()) {
-        respCxt.chunk = buffer.trim()
-        respCxt.rawMessage += buffer.trim()
-        extraYield = true
+      if (lastRespCxt) {
+        lastRespCxt.thinking += thinkBuffer;
+        lastRespCxt.thinkingChunk = thinkBuffer;
+        lastRespCxt.rawMessage += buffer;
+        lastRespCxt.chunk = buffer;
+        lastRespCxt.isStreaming = false;
+        lastRespCxt.isComplete = true;
+        
+        // later might get filled in by outputMiddleware. After implementing this
+        if (!lastRespCxt.message.content) lastRespCxt.message.content = lastRespCxt.rawMessage
+
+        yield lastRespCxt;
+        // finally run post process
+        // this.postProcess(input, completeMessage)
+        this.postResponseChecks(lastRespCxt.message)
       }
 
-      if (respCxt.message.content == '') {
-        respCxt.message.content = respCxt.rawMessage
-      }
-
-      // yield one final response with isComplete set true
-      if (extraYield){
-        respCxt.isComplete = true
-        yield { ...respCxt }
-      } else {
-        respCxt.chunk = ''
-        respCxt.thinkingChunk = ''
-        respCxt.isComplete = true
-        yield { ...respCxt }
-      }
-
-      // finally run post process
-      // this.postProcess(input, completeMessage)
-      this.postResponseChecks(respCxt.message)
     } catch (e) {
       console.error("--- Nixi caught an error!")
       throw e
     }
+  }
+
+  splitSentence(text: string): string[] {
+    const sentenceEndRegex = /[.!?](?:\s|$)/;
+    const sentences: string[] = []
+    let remainingText = text
+
+    while (true) {
+      const match = remainingText.match(sentenceEndRegex)
+      if (!match) break
+
+      const endIndex = match.index! + match[0].length
+      sentences.push(remainingText.slice(0, endIndex).trim())
+      remainingText = remainingText.slice(endIndex).trim()
+    }
+    // Add the remainder if it exists
+    if (remainingText) {
+      sentences.push(remainingText)
+    }
+    return sentences
   }
 
   buildMessageHistory(input:Message): Message[] {
