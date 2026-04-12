@@ -42,10 +42,9 @@ export class Nixi extends MiddlewareAgent {
   }
 
   async act(input: Message): Promise<MessageContext> {
-    const nixi: Participant = this.chatRegistry.getParticipant("nixi")!
-    
+    const agent: Participant = this.chatRegistry.getParticipant("nixi")!
     const msgJson: Message[] = this.buildMessageHistory(input)
-    
+
     let result: BaseAPIChatResponse 
     try {
       result = await this.api.chatCompletion(msgJson);
@@ -54,15 +53,15 @@ export class Nixi extends MiddlewareAgent {
       throw e;
     }
     
-    var newRawMessage: string = this.filterTagNewlines(result["message"]["content"])
-    const newMessage: Message = { content: newRawMessage, participant: nixi }
+    const newRawMessage: string = this.filterTagNewlines(result["message"]["content"] || '')
+    const newMessage: Message = { content: newRawMessage, participant: agent }
 
     const respCxt: MessageContext = {
       msgInput: input,
       processedInput: input, // change after implementing inputMiddleware
 
       message: newMessage,
-      rawMessage: result.message.content,
+      rawMessage: newRawMessage,
       thinking: result.message.thinking ?? undefined,
       isStreaming: false,
       isComplete: true
@@ -143,6 +142,20 @@ export class Nixi extends MiddlewareAgent {
     }
   }
 
+  buildMessageHistory(input:Message): Message[] {
+    const sys: MessageBuffer = this.chatRegistry.getBuffer("system")
+    const mem: MessageBuffer = this.chatRegistry.getBuffer("messages")
+    
+    // build message history including system and current memory
+    const msgJson: Message[] = [
+      ...sys.getMessages(),
+      ...mem.getMessages(),
+      input
+    ]
+
+    return msgJson
+  }
+
   splitSentence(text: string): string[] {
     const sentenceEndRegex = /[.!?](?:\s|$)/;
     const sentences: string[] = []
@@ -161,20 +174,6 @@ export class Nixi extends MiddlewareAgent {
       sentences.push(remainingText)
     }
     return sentences
-  }
-
-  buildMessageHistory(input:Message): Message[] {
-    const sys: MessageBuffer = this.chatRegistry.getBuffer("system")
-    const mem: MessageBuffer = this.chatRegistry.getBuffer("messages")
-    
-    // build message history including system and current memory
-    const msgJson: Message[] = [
-      ...sys.getMessages(),
-      ...mem.getMessages(),
-      input
-    ]
-
-    return msgJson
   }
 
   private runInputMiddleware(ctx: MessageContext): MessageContext {

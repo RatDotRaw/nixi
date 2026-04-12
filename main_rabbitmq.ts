@@ -3,9 +3,13 @@ import { BaseAPI } from "./deps/dialogic/api/BaseAPI.ts";
 import { mem, Participant } from "./deps/dialogic/mod.ts"
 import { Nixi } from "./nixi/nixi_agent.ts";
 import * as amqplib from "amqplib"
-import { AgentTaskConsumer } from "./nixi/AgentTaskConsumer.ts";
+import { RabbitMQConsumer } from "./adapters/rabbitmq/RabbitMQConsumer.ts";
+import { PriorityConsumer } from "./application/priority_router.ts";
 
+const defaultExchange = "nixi_topic"
+const defaultRoutingKey = 'aireply'
 
+//#region nixi
 // Create api
 const api: BaseAPI = APIFactory.createAPI({ 
   type: 'Ollama', 
@@ -14,7 +18,6 @@ const api: BaseAPI = APIFactory.createAPI({
 
   baseURL: 'http://127.0.0.1:11434'
 });
-
 // create participant set, chatRegistry and agent. This allows us to use these seperately later. 
 const participants: Set<Participant> = new Set([
   {name: "nixi", role: "assistant"}
@@ -27,15 +30,19 @@ const nixi = new Nixi(
   chatRegistry
 );
 await nixi.initialize()
+//#endregion
 
 // Connect to rabbitMQ worker
 const connection = await amqplib.connect("amqp://nixi_project_rabMQ_PM:YoulNeverGuessThisPasswordAndIllChangeItIfYouDo@localhost:36675");
 console.log("connected!")
 
-const agentTaskConsumer: AgentTaskConsumer = new AgentTaskConsumer(
-  nixi,
+const priorityQueue = new PriorityConsumer(nixi)
+const agentTaskConsumer: RabbitMQConsumer = new RabbitMQConsumer(
   connection,
-  "nixi_topic"
+  defaultExchange,
+  ['ai.chatcompletion', 'ai.steamchatcompletion'],
+  'ai.chatresponse',
+  priorityQueue.enqueue
 )
 
-agentTaskConsumer.connect(["ai.chatcompletion"])
+agentTaskConsumer.connect()
