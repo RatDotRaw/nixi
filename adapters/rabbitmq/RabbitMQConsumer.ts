@@ -54,7 +54,7 @@ export class RabbitMQConsumer implements IMessageConsumer, IMessageProducer {
           await this.onMessage(msg);
         } finally {
           // Acknowledge so the next message can be sent to this agen t
-          channel.ack(msg);
+          // channel.ack(msg);
         }
       },
       { noAck: true }, // auto acknowledge true = auto act
@@ -69,20 +69,13 @@ export class RabbitMQConsumer implements IMessageConsumer, IMessageProducer {
       // decode the body
       const request: RPCRequest = JSON.parse(msg.content.toString());
       const method = request.type;
-      console.log(`message received: ${msg.fields.routingKey}:${method}`);
+      console.log(`rabbitMQ message received: ${msg.fields.routingKey}:${method}`);
       
       const task: Task = {
         message: request,
         replyTo: (resp: RPCResponse) => this.send(msg.properties.replyTo, resp)
       }
       this.handler(task);
-
-      // const params: object = request.payload as Object;
-      // if (method == "chatCompletion") {
-      //     await this.chatCompletion(msg, params)
-      // } else if (method == "chatStreamCompletion") {
-      //     await this.chatStreamCompletion(msg, params)
-      // }
     } catch (error) {
       console.error("Task failed:", error);
 

@@ -6,7 +6,7 @@ export interface RPCRequest {
   id: string;
   type: string;
   priority: Priority;
-  empheral: boolean;
+  ephemeral: boolean;
   payload: unknown;
   replyTo?: string;
   correlationId?: string;
