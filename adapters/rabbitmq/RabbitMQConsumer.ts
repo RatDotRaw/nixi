@@ -126,7 +126,7 @@ export class RabbitMQConsumer implements IMessageConsumer, IMessageProducer {
     const role =
       typeof paramObj.role === "string" ? (paramObj.role as Role) : undefined;
 
-    const queryMsg: Message = { content, roleOverride: role };
+    const queryMsg: Message = { content, staticRole: role };
     if (this.agent instanceof Nixi) {
       let lastResponse: Message | MessageContext | undefined;
       for await (const respMsg of this.agent.actStream(queryMsg)) {

@@ -127,7 +127,7 @@ export class PriorityConsumer {
       if (payloadObj.role === undefined || typeof payloadObj.role !== "string") throw new Error("Role is not set correctly")
       const content = payloadObj.content;
       const role = payloadObj.role as Role
-      const queryMsg: Message = { content, roleOverride: role };
+      const queryMsg: Message = { content, staticRole: role };
       respMsg = await this.agent.act(queryMsg); // with user message
     }
 

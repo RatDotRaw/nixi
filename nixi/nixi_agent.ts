@@ -19,10 +19,10 @@ export class Nixi extends PipelineAgent {
     const persona = await utils.loadPrompt("persona.md", "./data/prompts");
     const expressions = await utils.loadPrompt("emotions.md", "./data/prompts");
     const bbcode = await utils.loadPrompt("bbcode-xml.md", "./data/prompts");
-    system.add("/no_think", { role: "system" }) // for qwen 3 models
-    system.add(persona, { role: "system" });
-    system.add(expressions, { role: "system" });
-    system.add(bbcode, { role: "system" });
+    system.add("/no_think", { staticRole: "system" }) // for qwen 3 models
+    system.add(persona, { staticRole: "system" });
+    system.add(expressions, { staticRole: "system" });
+    system.add(bbcode, { staticRole: "system" });
 
     // create participants
     const user: Participant = {name: "user", role: "user"}
@@ -84,7 +84,7 @@ export class Nixi extends PipelineAgent {
       const mem: MessageBuffer = this.chatRegistry.getBuffer("messages")
       for (const tc of toolCallResults) {
         mem.addRawMsg({
-          roleOverride: 'tool', // gemma4 specific; tool_output
+          staticRole: 'tool', // gemma4 specific; tool_output
           content: tc.error ? tc.error : tc.result
         })
       }

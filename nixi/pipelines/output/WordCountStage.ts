@@ -16,7 +16,7 @@ export default class WordCountStage implements PipelineStage {
     const wordcount = this.countVisibleWords(ctx.response.content)
     if (wordcount > this.maxWords) {
       console.log(`Word count exceeded: ${wordcount}/${this.maxWords}, adding penalty system message...`)
-      this.chatRegistry.add(`Your current response is considered long (${wordcount} words). For regular messages, aim under ${this.maxWords}.`, { role: "system" })
+      this.chatRegistry.add(`Your current response is considered long (${wordcount} words). For regular messages, aim under ${this.maxWords}.`, { staticRole: "system" })
     }
     
     return Promise.resolve(ctx)
