@@ -1,15 +1,13 @@
-import { maxHeaderSize } from "node:http";
 import { MessageBuffer } from "../deps/dialogic/memory/MessageBuffer.ts";
-import { BaseAPIChatResponse, MiddlewareAgent, utils } from "../deps/dialogic/mod.ts";
-import { Participant, Message, InputMiddleware, ChunkMiddleware, CompleteMiddleware, MessageContext } from "../deps/dialogic/types/index.ts"
-import { isContext } from "node:vm";
+import { BaseAPIChatResponse, PipelineAgent, ToolResult, utils } from "../deps/dialogic/mod.ts";
+import { Participant, Message, MessageContext, ToolCall, PipelineStage } from "../deps/dialogic/types/index.ts"
+import FilterTagNewlineStage from "./pipelines/output/FilterTagNewlineStage.ts";
+import WordCountStage from "./pipelines/output/WordCountStage.ts";
 
-export class Nixi extends MiddlewareAgent {
-  max_Words_in_sentence: number = 70
-
-  inputMiddelware: InputMiddleware[] = []
-  chunkMiddleware: ChunkMiddleware[] = []
-  outputMiddleware: CompleteMiddleware[] = []
+export class Nixi extends PipelineAgent {
+  inputPipelines: PipelineStage[] = []
+  chunkPipelines: PipelineStage[] = []
+  outputPipelines: PipelineStage[] = []
 
   async initialize() {
     // initialize different message buffers
@@ -21,10 +19,10 @@ export class Nixi extends MiddlewareAgent {
     const persona = await utils.loadPrompt("persona.md", "./data/prompts");
     const expressions = await utils.loadPrompt("emotions.md", "./data/prompts");
     const bbcode = await utils.loadPrompt("bbcode-xml.md", "./data/prompts");
-    system.addRoleMessage("system", "/no_think") // for qwen 3 models
-    system.addRoleMessage("system", persona);
-    system.addRoleMessage("system", expressions);
-    system.addRoleMessage("system", bbcode);
+    system.add("/no_think", { role: "system" }) // for qwen 3 models
+    system.add(persona, { role: "system" });
+    system.add(expressions, { role: "system" });
+    system.add(bbcode, { role: "system" });
 
     // create participants
     const user: Participant = {name: "user", role: "user"}
@@ -32,8 +30,11 @@ export class Nixi extends MiddlewareAgent {
     this.chatRegistry.participants.add(user)
     this.chatRegistry.participants.add(nixi)
 
-    // assing middlewares
-    
+    // assing pipelines
+    this.outputPipelines = [
+      new FilterTagNewlineStage(),
+      new WordCountStage(70, msgs)
+    ]
   }
 
   public addMessage(msg: Message): void {
@@ -41,62 +42,92 @@ export class Nixi extends MiddlewareAgent {
     mem.addRawMsg(msg)
   }
 
-  async act(input: Message): Promise<MessageContext> {
+  async act(input?: Message): Promise<MessageContext> {
     const agent: Participant = this.chatRegistry.getParticipant("nixi")!
-    const msgJson: Message[] = this.buildMessageHistory(input)
+
+    let ctx: MessageContext = await this.runInputPipeline({
+      msgInput: input,
+      processedInput: input,
+      isStreaming: false,
+      isStreamComplete: false
+    })
+    if (ctx.haltPipeline) {
+      ctx.isStreamComplete = true
+      return ctx
+    }
+
+    const msgJson: Message[] = this.buildMessageHistory(ctx.processedInput)
 
     let result: BaseAPIChatResponse 
     try {
-      result = await this.api.chatCompletion(msgJson);
+      result = await this.api.chatCompletion(msgJson, this.toolRegistry?.listTools());
     } catch (e) {
       console.log("--- Nixi caught an error!")
       throw e;
     }
-    
-    const newRawMessage: string = this.filterTagNewlines(result["message"]["content"] || '')
-    const newMessage: Message = { content: newRawMessage, participant: agent }
 
-    const respCxt: MessageContext = {
-      msgInput: input,
-      processedInput: input, // change after implementing inputMiddleware
+    // console.log(`=== API RESULTS ARE IN === \n\n ${JSON.stringify(result.message.tool_calls)} \n\n === ===`)
 
-      message: newMessage,
-      rawMessage: newRawMessage,
-      thinking: result.message.thinking ?? undefined,
-      isStreaming: false,
-      isComplete: true
-    }
+    const newRawMessage: string = result["message"]["content"] || ''
+    const newMessage: Message = { content: newRawMessage, participant: agent };
+
+    // handle tool calls.
+    const todoToolCalls = result.message.tool_calls;
+    let toolCallResults: ToolResult[] | undefined = undefined
+    if (todoToolCalls && todoToolCalls.length > 0) toolCallResults = await this.handleToolCalls(newMessage, todoToolCalls)
+    ctx.needsFollowUp = toolCallResults?.some(tc => tc.newTurn) ?? false
 
     // api result to message
     console.error("--- response --- \n", newRawMessage, "\n---");
-    
-    // this.postProcess(input, newMessage)
-    // this.postResponseChecks(newMessage)
+        
+    if (toolCallResults && toolCallResults.length > 0) {
+      const mem: MessageBuffer = this.chatRegistry.getBuffer("messages")
+      for (const tc of toolCallResults) {
+        mem.addRawMsg({
+          roleOverride: 'tool', // gemma4 specific; tool_output
+          content: tc.error ? tc.error : tc.result
+        })
+      }
+    }
 
-    return respCxt;
+    ctx.rawResponse = newRawMessage
+    ctx.response = newMessage
+    ctx.thinking = result.message.thinking ?? undefined
+    ctx.toolCalls = todoToolCalls
+    ctx.toolResult = toolCallResults
+    ctx.isStreamComplete = true
+
+    ctx = await this.runOutputPipeline(ctx)
+    this.postProcess(newMessage, input)
+
+    return ctx;
   }
 
+  // Currently not feature complete, focusing on act()
   async *actStream(input: Message): AsyncGenerator<MessageContext> {
     const agent: Participant = this.chatRegistry.getParticipant("nixi")!
-    const msgJson: Message[] = this.buildMessageHistory(input)
-
-    const respCxt: MessageContext = {
+    
+    let ctx: MessageContext = await this.runInputPipeline({
       msgInput: input,
-      processedInput: input, // change after implementing inputMiddleware
-      message: { content: "", participant: agent },
-      rawMessage: '', // accumulate entire message
-      thinking: '', // accumulate entire message
+      processedInput: input, // change after implementing inputPipeline
+      response: { content: "", participant: agent },
       isStreaming: true, // simce this is a streaming response, its always true
-      isComplete: false
+      isStreamComplete: false
+    })
+    if (ctx.haltPipeline) {
+      ctx.isStreamComplete = true
+      return ctx
     }
+
+    const msgJson: Message[] = this.buildMessageHistory(input)
 
     try {
       let buffer: string = '';
       let thinkBuffer: string = ''
       let lastRespCxt: MessageContext | undefined = undefined
       for await (const chunk of this.api.streamChatCompletion(msgJson)) {
-        respCxt.chunk = ''
-        respCxt.thinkingChunk = ''
+        ctx.chunk = ''
+        ctx.thinkingChunk = ''
 
         if (lastRespCxt) yield lastRespCxt
 
@@ -104,36 +135,37 @@ export class Nixi extends MiddlewareAgent {
           thinkBuffer += chunk.message.thinking
           const segments = this.splitSentence(thinkBuffer)
           thinkBuffer = segments.pop() || '' 
-          respCxt.thinkingChunk = segments.join(' ')
-          respCxt.thinking += segments.join(' ')
+          ctx.thinkingChunk = segments.join(' ')
+          ctx.thinking += segments.join(' ')
         }
         if (chunk.message.content) {
           buffer += chunk.message.content
           const segments = this.splitSentence(buffer)
           buffer = segments.pop() || '' 
-          respCxt.chunk = segments.join(' ')
-          respCxt.rawMessage += segments.join(' ')
+          ctx.chunk = segments.join(' ')
+          ctx.rawResponse += segments.join(' ')
         }
 
-        lastRespCxt = structuredClone(respCxt)
+        const processedChunk = await this.runChunkPipeline(ctx)
+        lastRespCxt = structuredClone(ctx)
       }
       
       // Flush remaining buffers after stream completes
       if (lastRespCxt) {
         lastRespCxt.thinking += thinkBuffer;
         lastRespCxt.thinkingChunk = thinkBuffer;
-        lastRespCxt.rawMessage += buffer;
+        lastRespCxt.rawResponse += buffer;
         lastRespCxt.chunk = buffer;
         lastRespCxt.isStreaming = false;
-        lastRespCxt.isComplete = true;
+        lastRespCxt.isStreamComplete = true;
         
-        // later might get filled in by outputMiddleware. After implementing this
-        if (!lastRespCxt.message.content) lastRespCxt.message.content = lastRespCxt.rawMessage
+        // later might get filled in by outputPipeline. After implementing this
+        if (!lastRespCxt.response?.content) lastRespCxt.response.content = lastRespCxt.rawResponse
 
         yield lastRespCxt;
         // finally run post process
         // this.postProcess(input, completeMessage)
-        this.postResponseChecks(lastRespCxt.message)
+        this.postResponseChecks(lastRespCxt.response)
       }
 
     } catch (e) {
@@ -142,7 +174,38 @@ export class Nixi extends MiddlewareAgent {
     }
   }
 
-  buildMessageHistory(input:Message): Message[] {
+  /**
+   * fills in message.toolCalls, executes tools and returns ToolResult's
+   * 
+   * @param message 
+   * @param toolCalls 
+   * @returns 
+   */
+  async handleToolCalls(message: Message, toolCalls: ToolCall[]) {
+    if (!this.toolRegistry) return
+    
+    message.toolCalls = [];
+    const toolResults: ToolResult[] = []
+
+    for (const call of toolCalls) {
+      const toolCall = {
+        id: call.id ?? crypto.randomUUID(),
+        name: call.function.name,
+        arguments: typeof call.function.arguments === 'string'
+          ? JSON.parse(call.function.arguments)
+          : call.function.arguments,
+      };
+      message.toolCalls.push(toolCall);
+      const results: ToolResult = await this.toolRegistry.executeTool(toolCall.id, toolCall.name, toolCall.arguments)
+      console.log(`[TOOL CALL] calling '${toolCall.name}'`)
+      toolResults.push(results)
+      console.log(`[TOOL RESULT] ${JSON.stringify(results)}`)
+    }
+    
+    return toolResults// TODO: return tool results
+  }
+
+  buildMessageHistory(input?:Message): Message[] {
     const sys: MessageBuffer = this.chatRegistry.getBuffer("system")
     const mem: MessageBuffer = this.chatRegistry.getBuffer("messages")
     
@@ -150,8 +213,8 @@ export class Nixi extends MiddlewareAgent {
     const msgJson: Message[] = [
       ...sys.getMessages(),
       ...mem.getMessages(),
-      input
     ]
+    if (input) msgJson.push(input)
 
     return msgJson
   }
@@ -176,89 +239,36 @@ export class Nixi extends MiddlewareAgent {
     return sentences
   }
 
-  private runInputMiddleware(ctx: MessageContext): MessageContext {
-    for (const mw of this.inputMiddelware) {
-      ctx = mw.process(ctx)
+//#region pipelines
+  private async runInputPipeline(ctx: MessageContext): Promise<MessageContext> {
+    for (const mw of this.inputPipelines) {
+      ctx = await mw.run(ctx)
     }
     return ctx
   }
 
   private async runChunkPipeline(ctx: MessageContext): Promise<MessageContext> {
-    for (const mw of this.chunkMiddleware) {
-      if (mw.processChunk) ctx = await mw.processChunk(ctx)
+    for (const mw of this.chunkPipelines) {
+      ctx = await mw.run(ctx)
     }
     return ctx
   }
   
-  private async runCompletePipeline(ctx: MessageContext): Promise<MessageContext> {
-    for (const mw of this.outputMiddleware) {
-      if (mw.processComplete) ctx = await mw.processComplete(ctx)
+  private async runOutputPipeline(ctx: MessageContext): Promise<MessageContext> {
+    for (const mw of this.outputPipelines) {
+      ctx = await mw.run(ctx)
     }
     return ctx
   }
+//#endregion
 
-  postProcess(input: Message, newMessage: Message) {
+  postProcess(newMessage: Message, input?: Message) {
     const mem: MessageBuffer = this.chatRegistry.getBuffer("messages")
 
     // add message
-    mem.addRawMsg(input);
+    if (input) mem.addRawMsg(input);
     mem.addRawMsg(newMessage)
   }
-
-  postResponseChecks(message: Message) {
-    const mem: MessageBuffer = this.chatRegistry.getBuffer("messages")
-
-    const wordcount = this.countVisibleWords(message.content)
-    if (wordcount > this.max_Words_in_sentence) {
-      console.log(`Word count exceeded: ${wordcount}/${this.max_Words_in_sentence}, adding penalty system message...`)
-      mem.addRoleMessage("system", `Your current response is considered long (${wordcount} words). For regular messages, aim under ${this.max_Words_in_sentence}.`)
-    }
-  }
-
-  /**
-   * Remove newlines right after emotion tag. 
-   * @param input 
-   * @returns 
-   */
-  filterTagNewlines(input: string): string {
-    let output = input;
-    let changesMade = false;
-
-    output = output.replace(/(\[\[.*?\]\])\n/g, (match, tag) => {
-      changesMade = true;
-      return tag + ' ';
-    });
-
-    if (changesMade) {
-      console.log('Replaced newline after tag(s) with a space.');
-    } else {
-      console.log('No newlines after tags found.');
-    }
-
-    return output;
-  }
-
-
-  countVisibleWords(input: string): number {
-    if (!input || typeof input !== 'string') {
-      return 0;
-    }
-
-    // Step 1: Remove all [[...]] emotion tags (non-greedy match)
-    let cleaned = input.replace(/\[\[.*?\]\]/g, '');
-
-    // Step 2: Remove all <...> XML-style tags (including self-closing or malformed)
-    cleaned = cleaned.replace(/<[^>]*>/g, '');
-
-    // Step 3: Normalize whitespace and trim
-    cleaned = cleaned.replace(/\s+/g, ' ').trim();
-
-    // Step 4: Split by whitespace and filter out empty strings
-    const words = cleaned.split(' ').filter(word => word.length > 0);
-
-    return words.length;
-  }
-
 
   public override exit(): void { }
 }

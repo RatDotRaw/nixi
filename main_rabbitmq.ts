@@ -5,6 +5,8 @@ import { Nixi } from "./nixi/nixi_agent.ts";
 import * as amqplib from "amqplib"
 import { RabbitMQConsumer } from "./adapters/rabbitmq/RabbitMQConsumer.ts";
 import { PriorityConsumer } from "./application/priority_router.ts";
+import { Task } from "./types/domain.types.ts";
+import { InMemToolRegistry } from "./application/InMemToolRegistry.ts";
 
 const defaultExchange = "nixi_topic"
 const defaultRoutingKey = 'aireply'
@@ -13,13 +15,12 @@ const defaultRoutingKey = 'aireply'
 // Create api
 const api: BaseAPI = APIFactory.createAPI({ 
   type: 'Ollama', 
-  // model: 'ministral-3:14b', 
-  model: 'qwen3.5:9b', 
-
+  model: 'gemma4:e4b', // model: 'ministral-3:14b', 
   baseURL: 'http://127.0.0.1:11434'
 });
-// create participant set, chatRegistry and agent. This allows us to use these seperately later. 
-const participants: Set<Participant> = new Set([
+const toolRegistry: InMemToolRegistry = new InMemToolRegistry('./tools/manifest.json')
+await toolRegistry.reload()
+const participants: Set<Participant> = new Set([ // create participant set, chatRegistry and agent. This allows us to use these seperately later. 
   {name: "nixi", role: "assistant"}
 ])
 const chatRegistry = new mem.ChatRegistry(participants)
@@ -40,9 +41,9 @@ const priorityQueue = new PriorityConsumer(nixi)
 const agentTaskConsumer: RabbitMQConsumer = new RabbitMQConsumer(
   connection,
   defaultExchange,
-  ['ai.chatcompletion', 'ai.steamchatcompletion'],
+  ['ai.chatCompletion', 'ai.streamchatCompletion'],
   'ai.chatresponse',
-  priorityQueue.enqueue
+  (task: Task) => priorityQueue.enqueue(task)
 )
 
 agentTaskConsumer.connect()

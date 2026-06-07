@@ -3,8 +3,7 @@
 import { matchesGlob } from "node:path";
 import { Message, MessageContext, Role } from "../deps/dialogic/mod.ts";
 import type { Nixi } from "../nixi/nixi_agent.ts";
-import { Priority, RPCRequest, RPCResponse, Task } from "../types/domain.types.ts";
-import { IMessageProducer } from "../types/ports.types.ts";
+import { Priority, RPCResponse, Task } from "../types/domain.types.ts";
 
 const PRIORITY_ORDER: Priority[] = [
   "critical",
@@ -39,8 +38,12 @@ export class PriorityConsumer {
   }
 
   enqueue(task: Task): void {
-    task.message.priority
-    this.queues[task.message.priority].push(task);
+    console.log(`new Task enqueued`)
+    if (task.message.priority)
+      this.queues[task.message.priority].push(task);
+    else
+      this.queues['medium' as Priority].push(task)
+
     if (this.autostart) this.start();
   }
 
@@ -64,33 +67,29 @@ export class PriorityConsumer {
     }
 
     this.running = true;
+    console.log(`Starting priority queue polling`)
 
-    const msg: Task | undefined = this.dequeue();
+    do {
+      const msg: Task | undefined = this.dequeue();
+      if (msg) {
+        try {
+          console.log(`Task: running`)
+          let result: RPCResponse | undefined;
+          if (msg.message.type == "chatCompletion")
+            result = await this.chatCompletion(msg);
+          else
+            console.info(`Task with no valid type, received: ${msg.message.type}`)
 
-    if (msg) {
-      try {
-        let result: RPCResponse | undefined
-        if (msg.message.type == 'chatCompletion')
-          result = await this.chatCompletion(msg);
-
-        if (!(typeof result === 'undefined') && msg.replyTo)
-          await msg.replyTo(result);
-      } catch (err) {
-        // TODO: dead-letter / retry logic here
-        console.error(`[PriorityConsumer] Failed to handle message`, msg, err);
+          if (!(typeof result === "undefined") && msg.replyTo)
+            await msg.replyTo(result);
+        } catch (err) {
+          // TODO: dead-letter / retry logic here
+          console.error(`[PriorityConsumer] Failed to handle message`, msg, err);
+        }
       }
-
-      // More work may have arrived, keep going immediately
-      setTimeout(() => this.poll(), 0);
-    } else {
-      // Queue is empty
-      if (this.autostop) {
-        this.running = false; // drain complete, go idle
-      } else {
-        // Keep polling for new messages
-        setTimeout(() => this.poll(), 0);
-      }
-    }
+    } while (!this.mustStop && !this.isEmpty);
+    if (this.autostop) 
+      this.running = false;
   }
 
   private dequeue(): Task | undefined {
@@ -98,6 +97,17 @@ export class PriorityConsumer {
       const next = this.queues[p].shift();
       if (next) return next;
     }
+  }
+
+  awaitUntilIdle(): Promise<void> {
+    return new Promise(resolve => {
+      const check = setInterval(() => {
+        if (!this.running && this.isEmpty) {
+          clearInterval(check);
+          resolve();
+        }
+      }, 40); // check every 10ms
+    });
   }
 
   // ---
@@ -109,13 +119,17 @@ export class PriorityConsumer {
       throw new Error("Missing or invalid parameters: " + String(payload));
     const payloadObj = payload as Record<string, unknown>; // Safe cast for quick access
 
-    if (payloadObj.content === undefined || typeof payloadObj.content !== "string")
-      throw new Error("Content is not set")
-    const content = payloadObj.content;
-    const role = payloadObj.role as Role
-
-    const queryMsg: Message = { content, roleOverride: role };
-    const respMsg: MessageContext = await this.agent.act(queryMsg);
+    let respMsg: MessageContext
+    if (payloadObj.config === undefined && payloadObj.role === undefined) {
+      respMsg = await this.agent.act() // no imput, trigger only
+    } else {
+      if (payloadObj.content === undefined || typeof payloadObj.content !== "string" ) throw new Error("Content is not set correctly")
+      if (payloadObj.role === undefined || typeof payloadObj.role !== "string") throw new Error("Role is not set correctly")
+      const content = payloadObj.content;
+      const role = payloadObj.role as Role
+      const queryMsg: Message = { content, roleOverride: role };
+      respMsg = await this.agent.act(queryMsg); // with user message
+    }
 
     const rpcResponse: RPCResponse = {
       success: true,

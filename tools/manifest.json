@@ -1,0 +1,12 @@
+{
+  "tools": [
+    {
+      "toolName": "musicControlTool",
+      "module": "music_control.ts"
+    },
+    {
+      "toolName": "musicInfoTool",
+      "module": "music_control.ts"
+    }
+  ]
+}

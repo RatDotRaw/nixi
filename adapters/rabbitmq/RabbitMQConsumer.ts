@@ -1,9 +1,6 @@
 import {
-  BaseAgent,
   Message,
   MessageContext,
-  MessageJSONOptions,
-  MiddlewareAgent,
   Role,
 } from "../../deps/dialogic/mod.ts";
 import * as amqplib from "amqplib";
@@ -115,6 +112,7 @@ export class RabbitMQConsumer implements IMessageConsumer, IMessageProducer {
     }
   }
 
+  // TODO: refactor after actStream() is done in Nixi
   async chatStreamCompletion(msg: amqplib.ConsumeMessage, params: object) {
     if (typeof params !== "object" || params === null) {
       // Basic guard: must be a non-null object
