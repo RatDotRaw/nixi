@@ -42,7 +42,7 @@ class CLIMessageAdapter implements IMessageConsumer, IMessageProducer {
     if (payload.result) {
       const result: MessageContext = payload.result;
       if (result.rawResponse && result.rawResponse.trim() !== '') {
-        console.log("\n" + result.rawResponse + "\n");
+        console.log("\n" + result.response?.content + "\n");
       }
 
       if (result.needsFollowUp) this.skipUserTurn = true

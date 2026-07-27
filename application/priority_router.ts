@@ -75,11 +75,13 @@ export class PriorityConsumer {
         try {
           console.log(`Task: running`)
           let result: RPCResponse | undefined;
+          // route message to correct function call
           if (msg.message.type == "chatCompletion")
             result = await this.chatCompletion(msg);
           else
             console.info(`Task with no valid type, received: ${msg.message.type}`)
 
+          // send result back using msg.replyTo 
           if (!(typeof result === "undefined") && msg.replyTo)
             await msg.replyTo(result);
         } catch (err) {

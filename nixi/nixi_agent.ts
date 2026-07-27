@@ -1,6 +1,7 @@
 import { MessageBuffer } from "../deps/dialogic/memory/MessageBuffer.ts";
 import { BaseAPIChatResponse, PipelineAgent, ToolResult, utils } from "../deps/dialogic/mod.ts";
 import { Participant, Message, MessageContext, ToolCall, PipelineStage } from "../deps/dialogic/types/index.ts"
+import FilterBadWordStage from "./pipelines/output/FilterBadWordStage.ts";
 import FilterTagNewlineStage from "./pipelines/output/FilterTagNewlineStage.ts";
 import WordCountStage from "./pipelines/output/WordCountStage.ts";
 
@@ -33,7 +34,11 @@ export class Nixi extends PipelineAgent {
     // assing pipelines
     this.outputPipelines = [
       new FilterTagNewlineStage(),
-      new WordCountStage(70, msgs)
+      new WordCountStage(70, msgs),
+      new FilterBadWordStage(["test"]),
+    ]
+    this.chunkPipelines = [
+      new FilterBadWordStage(["test"]),
     ]
   }
 
@@ -42,17 +47,18 @@ export class Nixi extends PipelineAgent {
     mem.addRawMsg(msg)
   }
 
-  async act(input?: Message): Promise<MessageContext> {
+  async act(inputMsg?: Message): Promise<MessageContext> {
     const agent: Participant = this.chatRegistry.getParticipant("nixi")!
 
+    // run inputPipeline & maybe return early
     let ctx: MessageContext = await this.runInputPipeline({
-      msgInput: input,
-      processedInput: input,
+      msgInput: inputMsg,
+      processedInput: inputMsg,
       isStreaming: false,
-      isStreamComplete: false
+      isComplete: true
     })
     if (ctx.haltPipeline) {
-      ctx.isStreamComplete = true
+      ctx.isComplete = true
       return ctx
     }
 
@@ -60,6 +66,7 @@ export class Nixi extends PipelineAgent {
 
     let result: BaseAPIChatResponse 
     try {
+      // TODO: check for finish reason. Also in actStream()
       result = await this.api.chatCompletion(msgJson, this.toolRegistry?.listTools());
     } catch (e) {
       console.log("--- Nixi caught an error!")
@@ -68,63 +75,51 @@ export class Nixi extends PipelineAgent {
 
     // console.log(`=== API RESULTS ARE IN === \n\n ${JSON.stringify(result.message.tool_calls)} \n\n === ===`)
 
-    const newRawMessage: string = result["message"]["content"] || ''
+    const newRawMessage: string = result["message"]["content"] || ""
     const newMessage: Message = { content: newRawMessage, participant: agent };
-
-    // handle tool calls.
-    const todoToolCalls = result.message.tool_calls;
-    let toolCallResults: ToolResult[] | undefined = undefined
-    if (todoToolCalls && todoToolCalls.length > 0) toolCallResults = await this.handleToolCalls(newMessage, todoToolCalls)
-    ctx.needsFollowUp = toolCallResults?.some(tc => tc.newTurn) ?? false
 
     // api result to message
     console.error("--- response --- \n", newRawMessage, "\n---");
-        
-    if (toolCallResults && toolCallResults.length > 0) {
-      const mem: MessageBuffer = this.chatRegistry.getBuffer("messages")
-      for (const tc of toolCallResults) {
-        mem.addRawMsg({
-          staticRole: 'tool', // gemma4 specific; tool_output
-          content: tc.error ? tc.error : tc.result
-        })
-      }
-    }
 
+    // fill in ctx for output pipeline
     ctx.rawResponse = newRawMessage
     ctx.response = newMessage
     ctx.thinking = result.message.thinking ?? undefined
-    ctx.toolCalls = todoToolCalls
-    ctx.toolResult = toolCallResults
-    ctx.isStreamComplete = true
-
     ctx = await this.runOutputPipeline(ctx)
-    this.postProcess(newMessage, input)
+
+    // handle tool calls.
+    const todoToolCalls = result.message.tool_calls || [];
+    await this.handleToolCalls(ctx, todoToolCalls)
+
+    this.postProcess(ctx, inputMsg)
 
     return ctx;
   }
 
   // Currently not feature complete, focusing on act()
-  async *actStream(input: Message): AsyncGenerator<MessageContext> {
+  async *actStream(inputMsg: Message): AsyncGenerator<MessageContext> {
     const agent: Participant = this.chatRegistry.getParticipant("nixi")!
     
     let ctx: MessageContext = await this.runInputPipeline({
-      msgInput: input,
-      processedInput: input, // change after implementing inputPipeline
+      msgInput: inputMsg,
+      processedInput: inputMsg, // change after implementing inputPipeline
       response: { content: "", participant: agent },
       isStreaming: true, // simce this is a streaming response, its always true
-      isStreamComplete: false
+      isComplete: false
     })
     if (ctx.haltPipeline) {
-      ctx.isStreamComplete = true
+      ctx.isComplete = true
       return ctx
     }
 
-    const msgJson: Message[] = this.buildMessageHistory(input)
+    const msgJson: Message[] = this.buildMessageHistory(inputMsg)
 
     try {
       let buffer: string = '';
       let thinkBuffer: string = ''
       let lastRespCxt: MessageContext | undefined = undefined
+
+      // loop over resp chunks, construct 
       for await (const chunk of this.api.streamChatCompletion(msgJson)) {
         ctx.chunk = ''
         ctx.thinkingChunk = ''
@@ -146,7 +141,10 @@ export class Nixi extends PipelineAgent {
           ctx.rawResponse += segments.join(' ')
         }
 
-        const processedChunk = await this.runChunkPipeline(ctx)
+        const newMessage: Message = { content: ctx.rawResponse || "", participant: agent };
+        ctx.response = newMessage
+
+        ctx = await this.runChunkPipeline(ctx)
         lastRespCxt = structuredClone(ctx)
       }
       
@@ -157,15 +155,12 @@ export class Nixi extends PipelineAgent {
         lastRespCxt.rawResponse += buffer;
         lastRespCxt.chunk = buffer;
         lastRespCxt.isStreaming = false;
-        lastRespCxt.isStreamComplete = true;
-        
-        // later might get filled in by outputPipeline. After implementing this
-        if (!lastRespCxt.response?.content) lastRespCxt.response.content = lastRespCxt.rawResponse
+        lastRespCxt.isComplete = true;
 
-        yield lastRespCxt;
         // finally run post process
-        // this.postProcess(input, completeMessage)
-        this.postResponseChecks(lastRespCxt.response)
+        lastRespCxt = await this.runOutputPipeline(lastRespCxt)
+        yield lastRespCxt;
+        this.postProcess(lastRespCxt, inputMsg)
       }
 
     } catch (e) {
@@ -181,12 +176,15 @@ export class Nixi extends PipelineAgent {
    * @param toolCalls 
    * @returns 
    */
-  async handleToolCalls(message: Message, toolCalls: ToolCall[]) {
+  async handleToolCalls(ctx: MessageContext, toolCalls: ToolCall[]): Promise<void> {
     if (!this.toolRegistry) return
+    if (toolCalls.length <= 0) return
     
-    message.toolCalls = [];
-    const toolResults: ToolResult[] = []
+    if (!ctx.response) throw new Error("'ctx.response' was undefined")
+    ctx.response.toolCalls = toolCalls
 
+    // FUTURE TODO: rewrite to execute tools in parallel
+    // loop over and execute all tools
     for (const call of toolCalls) {
       const toolCall = {
         id: call.id ?? crypto.randomUUID(),
@@ -195,14 +193,16 @@ export class Nixi extends PipelineAgent {
           ? JSON.parse(call.function.arguments)
           : call.function.arguments,
       };
-      message.toolCalls.push(toolCall);
-      const results: ToolResult = await this.toolRegistry.executeTool(toolCall.id, toolCall.name, toolCall.arguments)
+      
+      const result: ToolResult = await this.toolRegistry.executeTool(toolCall.id, toolCall.name, toolCall.arguments)
+      if (result.newTurn) ctx.needsFollowUp = true;
+
+      if (!ctx.toolResult) ctx.toolResult = []
+      ctx.toolResult.push(result)
+      
       console.log(`[TOOL CALL] calling '${toolCall.name}'`)
-      toolResults.push(results)
-      console.log(`[TOOL RESULT] ${JSON.stringify(results)}`)
+      console.log(`[TOOL RESULT] ${JSON.stringify(result)}`)
     }
-    
-    return toolResults// TODO: return tool results
   }
 
   buildMessageHistory(input?:Message): Message[] {
@@ -243,13 +243,15 @@ export class Nixi extends PipelineAgent {
   private async runInputPipeline(ctx: MessageContext): Promise<MessageContext> {
     for (const mw of this.inputPipelines) {
       ctx = await mw.run(ctx)
+      if (ctx.haltPipeline) break
     }
     return ctx
   }
 
   private async runChunkPipeline(ctx: MessageContext): Promise<MessageContext> {
     for (const mw of this.chunkPipelines) {
-      ctx = await mw.run(ctx)
+      ctx = await mw.runStream(ctx)
+      if (ctx.haltPipeline) break
     }
     return ctx
   }
@@ -257,17 +259,33 @@ export class Nixi extends PipelineAgent {
   private async runOutputPipeline(ctx: MessageContext): Promise<MessageContext> {
     for (const mw of this.outputPipelines) {
       ctx = await mw.run(ctx)
+      if (ctx.haltPipeline) break
     }
     return ctx
   }
 //#endregion
 
-  postProcess(newMessage: Message, input?: Message) {
+  postProcess(newMessage: MessageContext, input?: Message) {
     const mem: MessageBuffer = this.chatRegistry.getBuffer("messages")
+    const agent: Participant = this.chatRegistry.getParticipant("nixi")!
+
+    const message: Message = newMessage.response || { participant: agent, content: newMessage.rawResponse || "" }
 
     // add message
     if (input) mem.addRawMsg(input);
-    mem.addRawMsg(newMessage)
+    mem.addRawMsg(message)
+
+    // add result to history
+    const toolResults = newMessage.toolResult
+    if (toolResults) {
+      const mem: MessageBuffer = this.chatRegistry.getBuffer("messages")
+      for (const tc of toolResults) {
+        mem.addRawMsg({
+          staticRole: 'tool_output', // gemma4 specific; tool_output
+          content: tc.error ? tc.error : tc.result
+        })
+      }
+    }
   }
 
   public override exit(): void { }
