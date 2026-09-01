@@ -21,7 +21,8 @@ export class PriorityConsumer {
     low: [],
     lowest: [],
   };
-  private running = false;
+  public running = false; // wether priority queue is still running
+  public isPaused = false; // wether priority queue is/will be paused
   private mustStop = false;
   autostart: boolean;
   autostop: boolean;
@@ -38,21 +39,27 @@ export class PriorityConsumer {
   }
 
   enqueue(task: Task): void {
-    console.log(`new Task enqueued`)
-    if (task.message.priority)
-      this.queues[task.message.priority].push(task);
-    else
-      this.queues['medium' as Priority].push(task)
-
-    if (this.autostart) this.start();
+    if      (task.message.type.toLocaleLowerCase() === "pause" ) this.stop();
+    else if (task.message.type.toLocaleLowerCase() === "resume") this.start();
+    else {
+      console.log(`new Task enqueued`)
+      if (task.message.priority)
+        this.queues[task.message.priority].push(task);
+      else
+        this.queues['medium' as Priority].push(task)
+  
+      if (this.autostart && !this.isPaused) this.start();
+    }
   }
 
   start(): void {
     this.mustStop = false; // reset stop flag so restart works
+    this.isPaused = false;
     if (!this.running) this.poll();
   }
 
   stop(): void {
+    this.isPaused = true;
     this.mustStop = true;
   }
 
@@ -76,8 +83,11 @@ export class PriorityConsumer {
           console.log(`Task: running`)
           let result: RPCResponse | undefined;
           // route message to correct function call
-          if (msg.message.type == "chatCompletion")
+          const msgType = msg.message.type
+          if (msgType == "chatCompletion")
             result = await this.chatCompletion(msg);
+          else if (msgType == "chatStreamCompletion")
+            await this.chatStreamCompletion(msg, msg.replyTo);
           else
             console.info(`Task with no valid type, received: ${msg.message.type}`)
 
@@ -122,14 +132,13 @@ export class PriorityConsumer {
     const payloadObj = payload as Record<string, unknown>; // Safe cast for quick access
 
     let respMsg: MessageContext
-    if (payloadObj.config === undefined && payloadObj.role === undefined) {
+    if (payloadObj.content === undefined && payloadObj.role === undefined) {
       respMsg = await this.agent.act() // no imput, trigger only
     } else {
       if (payloadObj.content === undefined || typeof payloadObj.content !== "string" ) throw new Error("Content is not set correctly")
       if (payloadObj.role === undefined || typeof payloadObj.role !== "string") throw new Error("Role is not set correctly")
-      const content = payloadObj.content;
-      const role = payloadObj.role as Role
-      const queryMsg: Message = { content, staticRole: role };
+      const queryMsg: Message = { content: payloadObj.content, staticRole: payloadObj.role as Role };
+
       respMsg = await this.agent.act(queryMsg); // with user message
     }
 
@@ -140,5 +149,36 @@ export class PriorityConsumer {
     };
 
     return rpcResponse
+  }
+
+  async chatStreamCompletion(msg: Task, replyTo: (response: RPCResponse) => Promise<void>) {
+    // Basic guard: must be a non-null object
+    const payload = msg.message.payload;
+    if (typeof payload !== "object" || payload === null)
+      throw new Error("Missing or invalid parameters: " + String(payload));
+    const payloadObj = payload as Record<string, unknown>; // Safe cast for quick access
+
+    const rpcResponse: RPCResponse = {
+      success: true,
+      done: false,
+    };
+
+    if (payloadObj.content === undefined && payloadObj.role === undefined) {
+      for await (const resp of this.agent.actStream()) { // no imput, trigger only
+        rpcResponse.done = resp.isComplete
+        rpcResponse.result = resp
+        replyTo(rpcResponse)
+      }
+    } else {
+      if (payloadObj.content === undefined || typeof payloadObj.content !== "string" ) throw new Error("Content is not set correctly")
+      if (payloadObj.role === undefined || typeof payloadObj.role !== "string") throw new Error("Role is not set correctly")
+      const queryMsg: Message = { content: payloadObj.content, staticRole: payloadObj.role as Role };
+
+      for await (const resp of this.agent.actStream(queryMsg)) { // with user message
+        rpcResponse.done = resp.isComplete
+        rpcResponse.result = resp
+        replyTo(rpcResponse)
+      }
+    }
   }
 }

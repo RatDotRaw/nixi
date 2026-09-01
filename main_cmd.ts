@@ -38,11 +38,13 @@ class CLIMessageAdapter implements IMessageConsumer, IMessageProducer {
     throw new Error("CLI adapter does not use onMessage. Use runChatLoop instead.");
   }
 
+  /** Write Agent response to terminal */
   async send(target: string, payload: RPCResponse): Promise<void> {
     if (payload.result) {
       const result: MessageContext = payload.result;
-      if (result.rawResponse && result.rawResponse.trim() !== '') {
-        console.log("\n" + result.response?.content + "\n");
+      const response = result.response?.content
+      if (result.isComplete && response && response.trim() !== '') {
+        console.log("\n-=-=-=-=-=-\n" + response + "\n");
       }
 
       if (result.needsFollowUp) this.skipUserTurn = true
@@ -70,7 +72,7 @@ class CLIMessageAdapter implements IMessageConsumer, IMessageProducer {
       const task: Task = {
         message: {
           id: crypto.randomUUID(),
-          type: "chatCompletion",
+          type: "chatStreamCompletion", // chatCompletion, chatStreamCompletion
           priority: "medium",
           ephemeral: true,
           payload: {}
@@ -94,8 +96,8 @@ class CLIMessageAdapter implements IMessageConsumer, IMessageProducer {
 
 const api: BaseAPI = APIFactory.createAPI({
   type: 'Ollama',
-  model: 'gemma4:e4b',
-  baseURL: 'http://127.0.0.1:11434'
+  model: "Gemma-4-12B-it-GGUF", // 'Qwen3.5-4B-MTP-GGUF',
+  baseURL: 'http://127.0.0.1:13305'
 });
 
 const toolRegistry: InMemToolRegistry = new InMemToolRegistry('./tools/manifest.json')

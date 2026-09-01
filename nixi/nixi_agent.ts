@@ -1,9 +1,11 @@
 import { MessageBuffer } from "../deps/dialogic/memory/MessageBuffer.ts";
 import { BaseAPIChatResponse, PipelineAgent, ToolResult, utils } from "../deps/dialogic/mod.ts";
 import { Participant, Message, MessageContext, ToolCall, PipelineStage } from "../deps/dialogic/types/index.ts"
-import FilterBadWordStage from "./pipelines/output/FilterBadWordStage.ts";
-import FilterTagNewlineStage from "./pipelines/output/FilterTagNewlineStage.ts";
+import FilterBadWordStage from "./pipelines/chunk/FilterBadWordStage.ts";
+import CompleteSentenceStage from "./pipelines/chunk/CompleteSentenceStage.ts";
+import TextToSpeechStage from "./pipelines/output/TextToSpeechStage.ts";
 import WordCountStage from "./pipelines/output/WordCountStage.ts";
+import FilterTagNewlineStage from "./pipelines/chunk/FilterTagNewlineStage.ts";
 
 export class Nixi extends PipelineAgent {
   inputPipelines: PipelineStage[] = []
@@ -36,9 +38,11 @@ export class Nixi extends PipelineAgent {
       new FilterTagNewlineStage(),
       new WordCountStage(70, msgs),
       new FilterBadWordStage(["test"]),
+      new TextToSpeechStage()
     ]
     this.chunkPipelines = [
       new FilterBadWordStage(["test"]),
+      new CompleteSentenceStage(),
     ]
   }
 
@@ -97,7 +101,7 @@ export class Nixi extends PipelineAgent {
   }
 
   // Currently not feature complete, focusing on act()
-  async *actStream(inputMsg: Message): AsyncGenerator<MessageContext> {
+  async *actStream(inputMsg?: Message): AsyncGenerator<MessageContext> {
     const agent: Participant = this.chatRegistry.getParticipant("nixi")!
     
     let ctx: MessageContext = await this.runInputPipeline({
@@ -128,17 +132,13 @@ export class Nixi extends PipelineAgent {
 
         if (chunk.message.thinking) {
           thinkBuffer += chunk.message.thinking
-          const segments = this.splitSentence(thinkBuffer)
-          thinkBuffer = segments.pop() || '' 
-          ctx.thinkingChunk = segments.join(' ')
-          ctx.thinking += segments.join(' ')
+          ctx.thinkingChunk = chunk.message.thinking
+          ctx.thinking = thinkBuffer
         }
         if (chunk.message.content) {
           buffer += chunk.message.content
-          const segments = this.splitSentence(buffer)
-          buffer = segments.pop() || '' 
-          ctx.chunk = segments.join(' ')
-          ctx.rawResponse += segments.join(' ')
+          ctx.chunk = chunk.message.content
+          ctx.rawResponse = buffer
         }
 
         const newMessage: Message = { content: ctx.rawResponse || "", participant: agent };
@@ -146,6 +146,7 @@ export class Nixi extends PipelineAgent {
 
         ctx = await this.runChunkPipeline(ctx)
         lastRespCxt = structuredClone(ctx)
+        if (lastRespCxt.response) lastRespCxt.response.participant = agent // repair reference to agent
       }
       
       // Flush remaining buffers after stream completes
@@ -159,12 +160,17 @@ export class Nixi extends PipelineAgent {
 
         // finally run post process
         lastRespCxt = await this.runOutputPipeline(lastRespCxt)
+        
+        // handle tool calls.
+        // const todoToolCalls = result.message.tool_calls || [];
+        // await this.handleToolCalls(ctx, todoToolCalls)
+        
         yield lastRespCxt;
         this.postProcess(lastRespCxt, inputMsg)
       }
 
     } catch (e) {
-      console.error("--- Nixi caught an error!")
+      console.error("--- Nixi Stream caught an error!")
       throw e
     }
   }
@@ -219,26 +225,6 @@ export class Nixi extends PipelineAgent {
     return msgJson
   }
 
-  splitSentence(text: string): string[] {
-    const sentenceEndRegex = /[.!?](?:\s|$)/;
-    const sentences: string[] = []
-    let remainingText = text
-
-    while (true) {
-      const match = remainingText.match(sentenceEndRegex)
-      if (!match) break
-
-      const endIndex = match.index! + match[0].length
-      sentences.push(remainingText.slice(0, endIndex).trim())
-      remainingText = remainingText.slice(endIndex).trim()
-    }
-    // Add the remainder if it exists
-    if (remainingText) {
-      sentences.push(remainingText)
-    }
-    return sentences
-  }
-
 //#region pipelines
   private async runInputPipeline(ctx: MessageContext): Promise<MessageContext> {
     for (const mw of this.inputPipelines) {
@@ -281,7 +267,7 @@ export class Nixi extends PipelineAgent {
       const mem: MessageBuffer = this.chatRegistry.getBuffer("messages")
       for (const tc of toolResults) {
         mem.addRawMsg({
-          staticRole: 'tool_output', // gemma4 specific; tool_output
+          staticRole: 'tool', // gemma4 specific; tool_output
           content: tc.error ? tc.error : tc.result
         })
       }

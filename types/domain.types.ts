@@ -14,7 +14,7 @@ export interface RPCRequest {
   id: string;
   type: string;             // e.g. "chat", "tool_call"
   priority: Priority;
-  ephemeral: boolean;       // if true, don't store in history
+  ephemeral: boolean;       // if true, don't store in history, DOES NOTHING? NOT SURE WHY I ADDED THIS
   payload: unknown;         // the actual content (varies by type)
   replyTo?: string;         // routing key for the response (set by transport)
   correlationId?: string;   // ties request <-> response
