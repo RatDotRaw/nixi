@@ -1,6 +1,3 @@
-// dispatch/priority_consumer.ts
-
-import { matchesGlob } from "node:path";
 import { Message, MessageContext, Role } from "../deps/dialogic/mod.ts";
 import type { Nixi } from "../nixi/nixi_agent.ts";
 import { Priority, RPCResponse, Task } from "../types/domain.types.ts";
@@ -38,6 +35,10 @@ export class PriorityConsumer {
     this.autostop = options?.autostop ?? true;
   }
 
+  /**
+   * Enqueue a task, also handles pause/resume orders
+   * @param task 
+   */
   enqueue(task: Task): void {
     if      (task.message.type.toLocaleLowerCase() === "pause" ) this.stop();
     else if (task.message.type.toLocaleLowerCase() === "resume") this.start();

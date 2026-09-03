@@ -121,6 +121,7 @@ export class Nixi extends PipelineAgent {
     try {
       let buffer: string = '';
       let thinkBuffer: string = ''
+      let toolcallBuffer: ToolCall[] = []
       let lastRespCxt: MessageContext | undefined = undefined
 
       // loop over resp chunks, construct 
@@ -139,6 +140,12 @@ export class Nixi extends PipelineAgent {
           buffer += chunk.message.content
           ctx.chunk = chunk.message.content
           ctx.rawResponse = buffer
+        }
+        if (chunk.message.tool_calls) {
+          for (const t of chunk.message.tool_calls) {
+            if (toolcallBuffer.find(e => e.id === t.id)) continue;
+            toolcallBuffer.push(t)
+          }
         }
 
         const newMessage: Message = { content: ctx.rawResponse || "", participant: agent };
@@ -162,8 +169,7 @@ export class Nixi extends PipelineAgent {
         lastRespCxt = await this.runOutputPipeline(lastRespCxt)
         
         // handle tool calls.
-        // const todoToolCalls = result.message.tool_calls || [];
-        // await this.handleToolCalls(ctx, todoToolCalls)
+        await this.handleToolCalls(lastRespCxt, toolcallBuffer)
         
         yield lastRespCxt;
         this.postProcess(lastRespCxt, inputMsg)
