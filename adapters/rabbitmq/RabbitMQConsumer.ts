@@ -1,11 +1,5 @@
-import {
-  Message,
-  MessageContext,
-  Role,
-} from "../../deps/dialogic/mod.ts";
 import * as amqplib from "amqplib";
 import { Buffer } from "node:buffer";
-import { Nixi } from "../../nixi/nixi_agent.ts";
 import { IMessageConsumer, IMessageProducer } from "../../types/ports.types.ts";
 import { RPCRequest, RPCResponse, Task } from "../../types/domain.types.ts";
 
@@ -58,7 +52,11 @@ export class RabbitMQConsumer implements IMessageConsumer, IMessageProducer {
     );
   }
 
-  private async onMessage(msg: amqplib.ConsumeMessage) {
+  disconnect(): Promise<void> {
+    throw new Error("Method not implemented.");
+  }
+
+  async onMessage(msg: amqplib.ConsumeMessage) {
     if (this.channel === null)
       throw new Error("Channel is null, run connect() first");
 
@@ -70,12 +68,14 @@ export class RabbitMQConsumer implements IMessageConsumer, IMessageProducer {
       
       const task: Task = {
         message: request,
-        replyTo: (resp: RPCResponse) => this.send(msg.properties.replyTo, resp)
+        replyTo: async (resp: RPCResponse) => {
+          resp.correlationId = resp.correlationId ?? request.correlationId;
+          this.send(msg.properties.replyTo, resp)
+        }
       }
       this.handler(task);
     } catch (error) {
       console.error("Task failed:", error);
-
       const rpcError = {
         success: false,
         error: {
@@ -109,51 +109,6 @@ export class RabbitMQConsumer implements IMessageConsumer, IMessageProducer {
 
     if (!ok) {
       throw new Error("Publish failed, channel buffer is full (backpressure).");
-    }
-  }
-
-  // TODO: refactor after actStream() is done in Nixi
-  async chatStreamCompletion(msg: amqplib.ConsumeMessage, params: object) {
-    if (typeof params !== "object" || params === null) {
-      // Basic guard: must be a non-null object
-      throw new Error("Missing or invalid parameters: " + String(params));
-    }
-
-    const paramObj = params as Record<string, unknown>; // Safe cast for quick access
-
-    const content =
-      typeof paramObj.content === "string" ? paramObj.content : "";
-    const role =
-      typeof paramObj.role === "string" ? (paramObj.role as Role) : undefined;
-
-    const queryMsg: Message = { content, staticRole: role };
-    if (this.agent instanceof Nixi) {
-      let lastResponse: Message | MessageContext | undefined;
-      for await (const respMsg of this.agent.actStream(queryMsg)) {
-        console.log(respMsg);
-        if (lastResponse !== undefined) {
-          const rpcResponse: RPCResponse = {
-            success: true,
-            done: false,
-            result: lastResponse,
-          };
-          this.sendRPCResponse(msg, "testchannel", rpcResponse);
-        }
-        lastResponse = respMsg;
-      }
-      // send final response with done: true
-      console.log({
-        success: true,
-        done: true,
-        result: lastResponse,
-      });
-      if (lastResponse !== undefined) {
-        this.sendRPCResponse(msg, "testchannel", {
-          success: true,
-          done: true,
-          result: lastResponse,
-        });
-      }
     }
   }
 }

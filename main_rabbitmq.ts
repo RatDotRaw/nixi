@@ -1,6 +1,6 @@
 import { APIFactory } from "./deps/dialogic/api/APIFactory.ts";
 import { BaseAPI } from "./deps/dialogic/api/BaseAPI.ts";
-import { mem, Participant } from "./deps/dialogic/mod.ts"
+import { mem, Participant, Role } from "./deps/dialogic/mod.ts"
 import { Nixi } from "./nixi/nixi_agent.ts";
 import * as amqplib from "amqplib"
 import { RabbitMQConsumer } from "./adapters/rabbitmq/RabbitMQConsumer.ts";
@@ -13,15 +13,15 @@ const defaultRoutingKey = 'aireply'
 
 //#region nixi
 // Create api
-const api: BaseAPI = APIFactory.createAPI({ 
-  type: 'Ollama', 
-  model: 'gemma4:e4b', // model: 'ministral-3:14b', 
-  baseURL: 'http://127.0.0.1:11434'
+const api: BaseAPI = APIFactory.createAPI({
+  type: 'OpenAI',
+  model: Deno.env.get("MODEL")!,
+  baseURL: Deno.env.get("OPENAI_URL")!,
 });
 const toolRegistry: InMemToolRegistry = new InMemToolRegistry('./tools/manifest.json')
 await toolRegistry.reload()
 const participants: Set<Participant> = new Set([ // create participant set, chatRegistry and agent. This allows us to use these seperately later. 
-  {name: "nixi", role: "assistant"}
+  {name: "nixi", role: Role.Assistant}
 ])
 const chatRegistry = new mem.ChatRegistry(participants)
 const nixi = new Nixi(

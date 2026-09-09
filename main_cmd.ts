@@ -1,6 +1,6 @@
 import { APIFactory } from "./deps/dialogic/api/APIFactory.ts";
 import { BaseAPI } from "./deps/dialogic/api/BaseAPI.ts";
-import { mem, MessageContext, Participant, ToolResult } from "./deps/dialogic/mod.ts"
+import { mem, MessageContext, Participant, Role } from "./deps/dialogic/mod.ts"
 import { Nixi } from "./nixi/nixi_agent.ts";
 import { PriorityConsumer } from "./application/priority_router.ts";
 import { IMessageConsumer, IMessageProducer } from "./types/ports.types.ts";
@@ -71,8 +71,7 @@ class CLIMessageAdapter implements IMessageConsumer, IMessageProducer {
 
       const task: Task = {
         message: {
-          id: crypto.randomUUID(),
-          type: "chatStreamCompletion", // chatCompletion, chatStreamCompletion
+          type: "chatCompletion", // chatCompletion, chatStreamCompletion
           priority: "medium",
           ephemeral: true,
           payload: {}
@@ -95,15 +94,15 @@ class CLIMessageAdapter implements IMessageConsumer, IMessageProducer {
 }
 
 const api: BaseAPI = APIFactory.createAPI({
-  type: 'Ollama',
-  model: "Gemma-4-12B-it-GGUF", // 'Qwen3.5-4B-MTP-GGUF',
-  baseURL: 'http://127.0.0.1:13305'
+  type: 'OpenAI',
+  model: Deno.env.get("MODEL")!,
+  baseURL: Deno.env.get("OPENAI_URL")!,
 });
 
 const toolRegistry: InMemToolRegistry = new InMemToolRegistry('./tools/manifest.json')
 await toolRegistry.reload()
 const participants: Set<Participant> = new Set([
-  { name: "nixi", role: "assistant" }
+  { name: "nixi", role: Role.Assistant}
 ]);
 const chatRegistry = new mem.ChatRegistry(participants);
 const nixi = new Nixi(

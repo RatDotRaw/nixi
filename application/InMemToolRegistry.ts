@@ -41,11 +41,12 @@ export class InMemToolRegistry implements ToolRegistry {
 
   /** Execute a tool by name with the given parameters and call ID. */
   async executeTool(callId: string, name: string, parameters: Record<string, unknown>): Promise<ToolResult> {
+    if (callId !== 'string') throw new Error("callId was not set. Find out why and fix it.");
     const tool = this.tools.get(name);
-    if (!tool) return { result: "", error: `Tool '${name}' not found` }
+    if (!tool) return { callId, result: "", error: `Tool '${name}' not found` }
 
     try {
-      const response = await tool.handler(parameters)
+      const response = await tool.handler(callId, parameters)
       const result = typeof response === "string" ? response : response.result;
       const error = typeof response === "string" ? undefined : response.error;
       const newTurn = typeof response !== "string" ? response.newTurn : undefined;

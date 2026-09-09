@@ -41,7 +41,7 @@ import { RPCResponse } from "./domain.types.ts";
 export interface IMessageConsumer {
   connect(): Promise<void>;
   disconnect(): Promise<void>;
-  onMessage(message: undefined): void;
+  onMessage(message: any): void;
 }
 
 // Any message sender must have this 1 method.

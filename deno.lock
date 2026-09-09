@@ -6,7 +6,7 @@
     "npm:@types/amqplib@0.10.5": "0.10.5",
     "npm:@types/amqplib@~0.10.7": "0.10.7",
     "npm:@types/node@*": "24.2.0",
-    "npm:amqplib@*": "0.10.3",
+    "npm:amqplib@*": "0.10.9",
     "npm:amqplib@0.10.3": "0.10.3",
     "npm:amqplib@~0.10.9": "0.10.9"
   },

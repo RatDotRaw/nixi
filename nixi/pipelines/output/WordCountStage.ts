@@ -3,6 +3,7 @@ import {
   PipelineStage,
 } from "../../../deps/dialogic/types/index.ts";
 import { MessageBuffer } from "../../../deps/dialogic/memory/mod.ts";
+import { Role } from "../../../deps/dialogic/mod.ts";
 
 export default class WordCountStage implements PipelineStage {
   name: string = "wordCount";
@@ -22,7 +23,7 @@ export default class WordCountStage implements PipelineStage {
       );
       this.chatRegistry.add(
         `Your current response is considered long (${wordcount} words). For regular messages, aim under ${this.maxWords}.`,
-        { staticRole: "tool" },
+        { staticRole: Role.Tool },
       );
     }
 

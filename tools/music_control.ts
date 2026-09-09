@@ -21,7 +21,7 @@ export const musicControlTool: Tool = {
     },
     required: ["action"],
   },
-  handler: async (args) => {
+  handler: async (callId, args) => {
     const action = args.action as string;
 
     try {
@@ -29,10 +29,10 @@ export const musicControlTool: Tool = {
       const output = await proc.output();
       const success = output.code === 0;
       return success
-        ? { result: action === "prev" ? "Previous song is now playing" : action === "next" ? "Next song is now playing" : `Music ${action}ed` }
-        : { result: "", error: new TextDecoder().decode(output.stderr) + ". Inform the user the music control action could not be completed." };
+        ? { callId, result: action === "prev" ? "Previous song is now playing" : action === "next" ? "Next song is now playing" : `Music ${action}ed` }
+        : { callId, result: "", error: new TextDecoder().decode(output.stderr) + ". Inform the user the music control action could not be completed." };
     } catch (e: unknown) {
-      return { result: "", error: `Failed to execute playerctl: ${(e as Error).message}. Please inform the user the music control action could not be completed.` };
+      return { callId, result: "", error: `Failed to execute playerctl: ${(e as Error).message}. Please inform the user the music control action could not be completed.` };
     }
   },
 };
@@ -45,7 +45,7 @@ export const musicInfoTool: Tool = {
     properties: {},
     required: [],
   },
-  handler: async () => {
+  handler: async (callId) => {
     try {
       const status = 'playing' //await run(["status"]);
 
@@ -84,11 +84,12 @@ export const musicInfoTool: Tool = {
       if (info.duration) info.duration = toTimestamp(info.duration);
       if (info.volume)   info.volume   = `${Math.round(Number(info.volume) * 100)}%`;
 
-      return {  newTurn: true, result: JSON.stringify(info) };
+      return { callId, newTurn: true, result: JSON.stringify(info) };
     } catch (e: unknown) {
       const msg = (e as Error).message;
       const isNoPlayer = msg.includes("No players found") || msg.includes("No player");
       return {
+        callId,
         result: "",
         error: isNoPlayer
           ? "No music player found or nothing is currently playing."

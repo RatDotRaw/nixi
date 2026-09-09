@@ -5,9 +5,9 @@ import {
 
 /**
  * Holds incomplete sentences back until they are complete.
- * This leads to chunks of sentences being returned instead of per token.
+ * This leads to chunks (in response.content) of sentences being returned instead of per token.
  */
-export default class CompleteSentenceStage implements PipelineStage {
+export default class SentenceSplitStage implements PipelineStage {
   name: string = "CompleteSentenceStage";
 
   run(ctx: MessageContext): Promise<MessageContext> {
@@ -29,8 +29,8 @@ export default class CompleteSentenceStage implements PipelineStage {
     return Promise.resolve(ctx);
   }
 
-  splitSentence(text: string, last: boolean): string[] {
-    const sentenceEndRegex = /[.!?](?:\s|$)/;
+  splitSentence(text: string, include_trailing: boolean): string[] {
+    const sentenceEndRegex = /[.!?]+(?:<\/[^>]+>)*(?:\s|$)/;
     const sentences: string[] = [];
     let remaining = text;
 
@@ -44,7 +44,7 @@ export default class CompleteSentenceStage implements PipelineStage {
     }
 
     // only include trailing fragment once nothing more is coming
-    if (last && remaining.trim()) {
+    if (include_trailing && remaining.trim()) {
       sentences.push(remaining.trim());
     }
 

@@ -18,14 +18,14 @@ Godot frontend via RabbitMQ. Follows a hexagonal architecture (types → applica
   even if Godot is still rendering the previous one. Implement a signal so Nixi knows
   when it's safe to compute the next response.
   - [ ] Implement pause signal in Godot
-  - [x] **Accumulate responses:**
+  - [ ] **Accumulate responses:**
     While waiting, responses should be buffered/combined. STT should keep accumulating
     until Nixi is ready.
 
 ### Voice (TTS)
 
 - [ ] Process per sentence and enqueue for playback
-- [ ] Filter out emotions, BBCode, or other XML tags from speech output
+- [x] Filter out emotions, BBCode, or other XML tags from speech output
 - [ ] Send speech over RabbitMQ correctly
   - [ ] Godot: Read, enqueue, and play received speech
 
@@ -38,7 +38,7 @@ Godot frontend via RabbitMQ. Follows a hexagonal architecture (types → applica
 ### Tools
 
 - [x] Tool calls for AIAgent `act()`
-- [ ] Tool calls for AIAgent `actStream()`
+- [x] Tool calls for AIAgent `actStream()`
 - [ ] **Conditional enable v1** only enable tools on keyword match to save tokens
 - [ ] **Conditional enable v2** tools that depend on external services (e.g. OBS
   WebSocket) disable themselves if the endpoint is unavailable
@@ -46,5 +46,5 @@ Godot frontend via RabbitMQ. Follows a hexagonal architecture (types → applica
 ### LLM API
 
 - [x] Ollama API support
-- [ ] OpenAI-compatible API support
+- [x] OpenAI-compatible API support
 - [ ] LLM Expose parameter for enabling or disabling thinking

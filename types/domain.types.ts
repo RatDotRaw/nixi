@@ -11,7 +11,6 @@ export type Priority = "critical" | "high" | "medium" | "low" | "lowest";
 
 // An incoming command. describes *what* arrived.
 export interface RPCRequest {
-  id: string;
   type: string;             // e.g. "chat", "tool_call"
   priority: Priority;
   ephemeral: boolean;       // if true, don't store in history, DOES NOTHING? NOT SURE WHY I ADDED THIS

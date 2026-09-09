@@ -37,18 +37,16 @@ export class PriorityConsumer {
 
   /**
    * Enqueue a task, also handles pause/resume orders
-   * @param task 
+   * @param task
    */
   enqueue(task: Task): void {
-    if      (task.message.type.toLocaleLowerCase() === "pause" ) this.stop();
+    if (task.message.type.toLocaleLowerCase() === "pause") this.stop();
     else if (task.message.type.toLocaleLowerCase() === "resume") this.start();
     else {
-      console.log(`new Task enqueued`)
-      if (task.message.priority)
-        this.queues[task.message.priority].push(task);
-      else
-        this.queues['medium' as Priority].push(task)
-  
+      console.log(`new Task enqueued`);
+      if (task.message.priority) this.queues[task.message.priority].push(task);
+      else this.queues["medium" as Priority].push(task);
+
       if (this.autostart && !this.isPaused) this.start();
     }
   }
@@ -75,34 +73,39 @@ export class PriorityConsumer {
     }
 
     this.running = true;
-    console.log(`Starting priority queue polling`)
+    console.log(`Starting priority queue polling`);
 
     do {
       const msg: Task | undefined = this.dequeue();
-      if (msg) {
-        try {
-          console.log(`Task: running`)
-          let result: RPCResponse | undefined;
-          // route message to correct function call
-          const msgType = msg.message.type
-          if (msgType == "chatCompletion")
-            result = await this.chatCompletion(msg);
-          else if (msgType == "chatStreamCompletion")
-            await this.chatStreamCompletion(msg, msg.replyTo);
-          else
-            console.info(`Task with no valid type, received: ${msg.message.type}`)
+      if (!msg) continue;
+      try {
+        console.log(`Task: running`);
+        let result: RPCResponse | undefined;
+        // route message to correct function call
+        const msgType = msg.message.type;
 
-          // send result back using msg.replyTo 
-          if (!(typeof result === "undefined") && msg.replyTo)
-            await msg.replyTo(result);
-        } catch (err) {
-          // TODO: dead-letter / retry logic here
-          console.error(`[PriorityConsumer] Failed to handle message`, msg, err);
+        switch (msgType) {
+          case "chatCompletion":
+            result = await this.chatCompletion(msg);
+            break;
+          case "chatStreamCompletion":
+            await this.chatStreamCompletion(msg, msg.replyTo);
+            break;
+          default:
+            console.info(
+              `Task with no valid type, received: ${msg.message.type}`,
+            );
         }
+
+        // send result back using msg.replyTo
+        if (!(typeof result === "undefined") && msg.replyTo)
+          await msg.replyTo(result);
+      } catch (err) {
+        // TODO: dead-letter / retry logic here
+        console.error(`[PriorityConsumer] Failed to handle message`, msg, err);
       }
     } while (!this.mustStop && !this.isEmpty);
-    if (this.autostop) 
-      this.running = false;
+    if (this.autostop) this.running = false;
   }
 
   private dequeue(): Task | undefined {
@@ -112,8 +115,11 @@ export class PriorityConsumer {
     }
   }
 
+  /** Wait for priority queue to be done entirely
+   * Can be used to wait a response
+   */
   awaitUntilIdle(): Promise<void> {
-    return new Promise(resolve => {
+    return new Promise((resolve) => {
       const check = setInterval(() => {
         if (!this.running && this.isEmpty) {
           clearInterval(check);
@@ -132,13 +138,21 @@ export class PriorityConsumer {
       throw new Error("Missing or invalid parameters: " + String(payload));
     const payloadObj = payload as Record<string, unknown>; // Safe cast for quick access
 
-    let respMsg: MessageContext
+    let respMsg: MessageContext;
     if (payloadObj.content === undefined && payloadObj.role === undefined) {
-      respMsg = await this.agent.act() // no imput, trigger only
+      respMsg = await this.agent.act(); // no imput, trigger only
     } else {
-      if (payloadObj.content === undefined || typeof payloadObj.content !== "string" ) throw new Error("Content is not set correctly")
-      if (payloadObj.role === undefined || typeof payloadObj.role !== "string") throw new Error("Role is not set correctly")
-      const queryMsg: Message = { content: payloadObj.content, staticRole: payloadObj.role as Role };
+      if (
+        payloadObj.content === undefined ||
+        typeof payloadObj.content !== "string"
+      )
+        throw new Error("Content is not set correctly");
+      if (payloadObj.role === undefined || typeof payloadObj.role !== "string")
+        throw new Error("Role is not set correctly");
+      const queryMsg: Message = {
+        content: payloadObj.content,
+        staticRole: payloadObj.role as Role,
+      };
 
       respMsg = await this.agent.act(queryMsg); // with user message
     }
@@ -149,10 +163,13 @@ export class PriorityConsumer {
       result: respMsg,
     };
 
-    return rpcResponse
+    return rpcResponse;
   }
 
-  async chatStreamCompletion(msg: Task, replyTo: (response: RPCResponse) => Promise<void>) {
+  async chatStreamCompletion(
+    msg: Task,
+    replyTo: (response: RPCResponse) => Promise<void>,
+  ) {
     // Basic guard: must be a non-null object
     const payload = msg.message.payload;
     if (typeof payload !== "object" || payload === null)
@@ -165,20 +182,30 @@ export class PriorityConsumer {
     };
 
     if (payloadObj.content === undefined && payloadObj.role === undefined) {
-      for await (const resp of this.agent.actStream()) { // no imput, trigger only
-        rpcResponse.done = resp.isComplete
-        rpcResponse.result = resp
-        replyTo(rpcResponse)
+      for await (const resp of this.agent.actStream()) {
+        // no imput, trigger only
+        rpcResponse.done = resp.isComplete;
+        rpcResponse.result = resp;
+        replyTo(rpcResponse);
       }
     } else {
-      if (payloadObj.content === undefined || typeof payloadObj.content !== "string" ) throw new Error("Content is not set correctly")
-      if (payloadObj.role === undefined || typeof payloadObj.role !== "string") throw new Error("Role is not set correctly")
-      const queryMsg: Message = { content: payloadObj.content, staticRole: payloadObj.role as Role };
+      if (
+        payloadObj.content === undefined ||
+        typeof payloadObj.content !== "string"
+      )
+        throw new Error("Content is not set correctly");
+      if (payloadObj.role === undefined || typeof payloadObj.role !== "string")
+        throw new Error("Role is not set correctly");
+      const queryMsg: Message = {
+        content: payloadObj.content,
+        staticRole: payloadObj.role as Role,
+      };
 
-      for await (const resp of this.agent.actStream(queryMsg)) { // with user message
-        rpcResponse.done = resp.isComplete
-        rpcResponse.result = resp
-        replyTo(rpcResponse)
+      for await (const resp of this.agent.actStream(queryMsg)) {
+        // with user message
+        rpcResponse.done = resp.isComplete;
+        rpcResponse.result = resp;
+        replyTo(rpcResponse);
       }
     }
   }

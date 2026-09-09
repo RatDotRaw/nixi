@@ -1,8 +1,8 @@
 import { MessageBuffer } from "../deps/dialogic/memory/MessageBuffer.ts";
-import { BaseAPIChatResponse, PipelineAgent, ToolResult, utils } from "../deps/dialogic/mod.ts";
+import { BaseAPIChatResponse, PipelineAgent, Role, ToolResult, utils } from "../deps/dialogic/mod.ts";
 import { Participant, Message, MessageContext, ToolCall, PipelineStage } from "../deps/dialogic/types/index.ts"
 import FilterBadWordStage from "./pipelines/chunk/FilterBadWordStage.ts";
-import CompleteSentenceStage from "./pipelines/chunk/CompleteSentenceStage.ts";
+import SentenceSplitStage from "./pipelines/chunk/SentenceSplitStage.ts";
 import TextToSpeechStage from "./pipelines/output/TextToSpeechStage.ts";
 import WordCountStage from "./pipelines/output/WordCountStage.ts";
 import FilterTagNewlineStage from "./pipelines/chunk/FilterTagNewlineStage.ts";
@@ -22,14 +22,14 @@ export class Nixi extends PipelineAgent {
     const persona = await utils.loadPrompt("persona.md", "./data/prompts");
     const expressions = await utils.loadPrompt("emotions.md", "./data/prompts");
     const bbcode = await utils.loadPrompt("bbcode-xml.md", "./data/prompts");
-    system.add("/no_think", { staticRole: "system" }) // for qwen 3 models
-    system.add(persona, { staticRole: "system" });
-    system.add(expressions, { staticRole: "system" });
-    system.add(bbcode, { staticRole: "system" });
+    system.add("/no_think", { staticRole: Role.System }) // for qwen 3 models
+    system.add(persona, { staticRole: Role.System });
+    system.add(expressions, { staticRole: Role.System });
+    system.add(bbcode, { staticRole: Role.System });
 
     // create participants
-    const user: Participant = {name: "user", role: "user"}
-    const nixi: Participant = {name: "nixi", role: "assistant"}
+    const user: Participant = {name: "user", role: Role.User}
+    const nixi: Participant = {name: "nixi", role: Role.Assistant}
     this.chatRegistry.participants.add(user)
     this.chatRegistry.participants.add(nixi)
 
@@ -38,11 +38,11 @@ export class Nixi extends PipelineAgent {
       new FilterTagNewlineStage(),
       new WordCountStage(70, msgs),
       new FilterBadWordStage(["test"]),
-      new TextToSpeechStage()
+      new TextToSpeechStage("kokoro-v1", 1, "sage")
     ]
     this.chunkPipelines = [
       new FilterBadWordStage(["test"]),
-      new CompleteSentenceStage(),
+      new SentenceSplitStage(),
     ]
   }
 
@@ -56,10 +56,11 @@ export class Nixi extends PipelineAgent {
 
     // run inputPipeline & maybe return early
     let ctx: MessageContext = await this.runInputPipeline({
+      id: crypto.randomUUID(),
       msgInput: inputMsg,
       processedInput: inputMsg,
       isStreaming: false,
-      isComplete: true
+      isComplete: true,
     })
     if (ctx.haltPipeline) {
       ctx.isComplete = true
@@ -105,11 +106,12 @@ export class Nixi extends PipelineAgent {
     const agent: Participant = this.chatRegistry.getParticipant("nixi")!
     
     let ctx: MessageContext = await this.runInputPipeline({
+      id: crypto.randomUUID(),
       msgInput: inputMsg,
       processedInput: inputMsg, // change after implementing inputPipeline
       response: { content: "", participant: agent },
       isStreaming: true, // simce this is a streaming response, its always true
-      isComplete: false
+      isComplete: false,
     })
     if (ctx.haltPipeline) {
       ctx.isComplete = true
@@ -121,11 +123,11 @@ export class Nixi extends PipelineAgent {
     try {
       let buffer: string = '';
       let thinkBuffer: string = ''
-      let toolcallBuffer: ToolCall[] = []
+      const toolcallBuffer: ToolCall[] = []
       let lastRespCxt: MessageContext | undefined = undefined
 
       // loop over resp chunks, construct 
-      for await (const chunk of this.api.streamChatCompletion(msgJson)) {
+      for await (const chunk of this.api.streamChatCompletion(msgJson, this.toolRegistry?.listTools())) {
         ctx.chunk = ''
         ctx.thinkingChunk = ''
 
@@ -158,10 +160,8 @@ export class Nixi extends PipelineAgent {
       
       // Flush remaining buffers after stream completes
       if (lastRespCxt) {
-        lastRespCxt.thinking += thinkBuffer;
-        lastRespCxt.thinkingChunk = thinkBuffer;
-        lastRespCxt.rawResponse += buffer;
-        lastRespCxt.chunk = buffer;
+        lastRespCxt.thinking = thinkBuffer;
+        lastRespCxt.rawResponse = buffer;
         lastRespCxt.isStreaming = false;
         lastRespCxt.isComplete = true;
 
@@ -171,8 +171,8 @@ export class Nixi extends PipelineAgent {
         // handle tool calls.
         await this.handleToolCalls(lastRespCxt, toolcallBuffer)
         
-        yield lastRespCxt;
         this.postProcess(lastRespCxt, inputMsg)
+        yield lastRespCxt;
       }
 
     } catch (e) {
@@ -194,12 +194,13 @@ export class Nixi extends PipelineAgent {
     
     if (!ctx.response) throw new Error("'ctx.response' was undefined")
     ctx.response.toolCalls = toolCalls
+    if (!ctx.toolResult) ctx.toolResult = [] // can this be moved outside the loop?
 
     // FUTURE TODO: rewrite to execute tools in parallel
     // loop over and execute all tools
     for (const call of toolCalls) {
       const toolCall = {
-        id: call.id ?? crypto.randomUUID(),
+        id: call.id,
         name: call.function.name,
         arguments: typeof call.function.arguments === 'string'
           ? JSON.parse(call.function.arguments)
@@ -208,8 +209,6 @@ export class Nixi extends PipelineAgent {
       
       const result: ToolResult = await this.toolRegistry.executeTool(toolCall.id, toolCall.name, toolCall.arguments)
       if (result.newTurn) ctx.needsFollowUp = true;
-
-      if (!ctx.toolResult) ctx.toolResult = []
       ctx.toolResult.push(result)
       
       console.log(`[TOOL CALL] calling '${toolCall.name}'`)
@@ -223,8 +222,8 @@ export class Nixi extends PipelineAgent {
     
     // build message history including system and current memory
     const msgJson: Message[] = [
-      ...sys.getMessages(),
-      ...mem.getMessages(),
+      ...sys.getMessagesEffectiveRole(),
+      ...mem.getMessagesEffectiveRole(),
     ]
     if (input) msgJson.push(input)
 
@@ -270,11 +269,11 @@ export class Nixi extends PipelineAgent {
     // add result to history
     const toolResults = newMessage.toolResult
     if (toolResults) {
-      const mem: MessageBuffer = this.chatRegistry.getBuffer("messages")
       for (const tc of toolResults) {
         mem.addRawMsg({
-          staticRole: 'tool', // gemma4 specific; tool_output
-          content: tc.error ? tc.error : tc.result
+          staticRole: Role.Tool,
+          toolCallId: tc.callId,
+          content: tc.error || tc.result
         })
       }
     }
