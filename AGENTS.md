@@ -8,50 +8,27 @@ Contract between human devs and AI agents. Code should be maintainable, predicta
 
 Simple means the reader understands the code without stopping to think.
 
-- **Straightforward over clever.** If a smart one-liner needs a comment to explain itself, it's not simple — write the plain version instead.
-- **Don't overcomplicate.** Use the fewest moving parts that solve the problem — no extra layers, configs, or abstractions "just in case."
+- **Straightforward over clever.**If a smart one-liner needs a comment to explain itself, write the plain version instead.
+- **Don't overcomplicate.** Fewest moving parts that solve the problem — no extra layers, configs, or abstractions "just in case."
 - Solve the problem at hand, not imaginary future problems.
-- **Flat > nested.** Guard clauses > else chains; `continue`/`return` early instead of wrapping the rest of a block in an `if`. Hitting 3+ levels of nesting is the signal to extract a function, not add a 4th level.
-
-```ts
-// Do — obvious at a glance:
-if (!user?.isActive) return null;
-return user.profile;
-
-// Over — have to trace all paths:
-if (user) { 
-  if (user.isActive) { 
-    return user.profile; 
-  } else { 
-    return null; 
-  } 
-}
-
-// Same idea in a loop — continue early instead of wrapping the body:
-for (const order of orders) {
-  if (!order.isPaid) continue;
-  dispatch(order);
-}
-```
+- **Flat > nested.** Guard clauses and early `return`/`continue` over else chains. 3+ levels of nesting means extract a function, not add a 4th level.
 
 ## 2. Cohesive & Portable — Modules as Micro-Libraries
 
-A module should read like a micro-library: internals can be tightly (tastefully) coupled, but the boundary around it should be standalone enough to lift out and drop into another project with minimal changes.
+A module should read like a micro-library: internals can be tightly (tastefully) coupled, but the boundary should be standalone enough to lift out into another project with minimal changes.
 
 - **Minimal public surface.** Export only what another module legitimately needs.
-- **Don't let unrelated concerns leak across that boundary** — e.g. I/O bleeding into domain logic, or a UI dependency creeping into a data module.
-- **Don't over-split.** A one-caller wrapper that just forwards a call isn't reuse, it's indirection. Factor out once the pattern shows up ~3 times.
+- **Don't let unrelated concerns leak across that boundary** — e.g. I/O bleeding into domain logic, or a UI dependency in a data module.
+- **Don't over-split.** A one-caller wrapper that just forwards a call is indirection, not reuse.
 
-## 3. Guide the Reader — Comment the Why, Not the What
+## 3. Guide the Reader. Comment the Why, Not the What
 
 Comments exist to help someone (including your future self) understand the code quickly.
 
-- Every **file**: 1-3 lines explaining what it provides and why it exists.
-- Every **export**: doc comment describing contract, not implementation.
-- Every **non-trivial block**: brief inline comment explaining *why*, not *what*.
-- **Module-level doc comments** when a module is non-trivial, give an overview of its purpose and how pieces fit together. Skip it if obvious from its name.
-- Use doc comments to create clarity.
-- Omit comments that restate the code.
+- Every **file**: 1-3 lines on what it provides and why it exists.
+- Every **export**: doc comment describing the contract, not the implementation.
+- Non-trivial modules: a short overview of how the pieces fit together.
+- Inline comments only where the *why* isn't obvious from the code. Omit comments that restate it.
 
 ```ts
 // Bad — states the obvious:
@@ -67,36 +44,16 @@ let page = items.slice(0, 100);
 
 > Leave the code cleaner than you found it — part of finishing the task, not extra credit.
 
-- **Fix the rot you see in any file you touch**: stale comments, dead code, bad naming, missing guards. Part of "done," not a nice-to-have.
-- **Shipping next to obvious rot you noticed and ignored is a failure**, not a neutral outcome.
+- In functions you modify, fix stale comments, dead code, vague names, and missing guards.
+- Elsewhere in the file, don't fix it. List what you noticed in your final message.
 - Too long or nested (Sections 1 & 5)? Extract first, then make your change.
-- Delete finished TODOs on sight — don't leave them for "later."
-
-```ts
-// Touch a file → leave it better:
-// - Rename vague `data` / `temp` variables
-// - Add the null check you noticed was missing
-// - Group related declarations together with blank-line sections
-// - Add section comments for distinct groups in the same file
-```
+- Delete finished TODOs.
 
 ## 5. Prevent God Files & Bloat
 
-- **File over ~200 lines or function over ~30? Split it before adding more.** Required, not a judgement call — the exception is files that are inherently flat lists (config, constants, generated code).
-- **Don't rewrite what exists.** Before writing new code, check if you can extend or compose existing abstractions.
-- **Duplication is cheaper than the wrong abstraction.** Don't prematurely abstract, wait until you see the pattern 3 times.
-
-```ts
-// Too long → consider splitting:
-function handleOrder(input) {
-  let order = validateOrder(input);
-  let payment = processPayment(order);
-  return dispatch(order, payment);
-}
-function validateOrder(input) { /* ... */ }
-function processPayment(order) { /* ... */ }
-function dispatch(order, payment) { /* ... */ }
-```
+- **File over ~200 lines or function over ~30? Split it before adding more.** Required, not a judgement call. Exception: inherently flat files (config, constants, generated code).
+- **Search before writing.** If similar logic exists, reuse or extend it.
+- **Duplication:** never copy existing code. "Wait for ~3 uses" applies only to creating a *new* abstraction.
 
 ## 6. Don't Pile — Flag It
 
@@ -108,17 +65,15 @@ Stop before continuing if you hit any of these:
 
 If so: say what you saw, propose the smaller-scope fix, don't just comply and move on.
 
-## 7. Naming — Say What It Holds
+## 7. Naming
 
-- **File** name reflects its primary export or purpose. `RabbitMQConn.ts` → `RabbitMQConn`; a collection of HTTP helpers → `http-requests.ts`.
-- **Folder** groups by domain or layer, not by type. `src/users/`, `src/orders/` (by domain), not `src/controllers/`, `src/models/` (by type).
-- **Variables** say what they hold: `user` not `userObject`, `users` not `userArray`.
-- **Booleans** read as predicates: `isReady`, `hasPermission`, `shouldRetry`.
+- **File** name reflects its primary export or purpose: `RabbitMQConn.ts` exports `RabbitMQConn`; HTTP helpers → `http-requests.ts`
+- **Folder** groups by domain, not type. `src/users/`, `src/orders/` (by domain), not `src/controllers/`, `src/models/`.
 
 ```ts
 // Bad:
-let userArray = db.getAllUsers();
-let temp = computeTotal(items);
+let userArray = db.getAll();
+let temp = compTotal(items);
 let flag = user.age > 18;
 
 // Good:
@@ -131,27 +86,11 @@ let isAdult = user.age > 18;
 
 - Fail fast at boundaries, recover gracefully inside.
 - Domain-specific error types, not bare strings or generic `Error`.
-- Never swallow errors. Catch -> log+rethrow or handle+move on.
-- Validate at public API surface. Trust internal calls.
-
-```ts
-class PaymentError extends Error {
-  constructor(code, message) {
-    super(message);
-    this.name = "PaymentError";
-    this.code = code;
-  }
-}
-
-function charge(amount) {
-  if (amount <= 0) throw new PaymentError("INVALID_AMOUNT", "Amount must be positive");
-}
-```
+- Never swallow errors. Catch → log+rethrow, or handle+move on. Never catch and return a default to hide a failure.
+- Validate at the public API surface. Trust internal calls.
 
 ## 9. Testing
 
-- Test behaviour, not implementation. Renaming private methods shouldn't break tests.
-- One assertion theme per test case. Multiple assertions in one test is a smell.
 - Name tests as sentences: `"returns total when all items are valid"`.
 - Cover happy path, edge, and error paths. A test that never fails is useless.
 
@@ -165,28 +104,15 @@ test("throws when item list is empty", () => {
 });
 ```
 
-## 10. Imports
-
-- Order: standard library -> external -> internal. Blank line between groups.
-- Explicit imports over wildcards (`import { foo }` not `import *`).
-- Don't import what you don't use.
-
-```ts
-import { readFile } from "std/fs";
-import { Router } from "some-framework";
-import { User } from "@/types/domain";
-import { createUser } from "@/app/user-service";
-```
-
-## 11. Agent Rules — Read First, Ask When Unsure
+## 10. Agent Rules — Read First, Ask When Unsure
 
 - **Read first.** Understand existing patterns before editing. Match local style.
-- **Prefer edits over rewrites.** 2-line change > 200-line replacement — a required split (Section 5) is a structural edit, not a rewrite, don't skip it just to keep the diff small.
+- **Prefer edits over rewrites.** 2-line change > 200-line replacement. A required split (Section 5) is a structural edit, not a rewrite.
 - **No speculative code.** Only what the user asked for.
-- **Reuse before writing.** Search for helpers before creating new ones.
 - **When in doubt, ask.** Flag uncertain intent, naming, architecture, or a Section 6 trigger.
+  If you can't ask: do the smaller-scope fix and put the flag in your final message.
 
-## 12. Git & Commits
+## 11. Git & Commits
 
 - **Conventional commits:** `type(scope): description`. Types: feat, fix, refactor, chore, docs, test, style. Same format for PR titles.
 - **Never commit to main.** If on main, notify user before changes.

@@ -1,11 +1,11 @@
-import { APIFactory } from "./deps/dialogic/api/APIFactory.ts";
-import { BaseAPI } from "./deps/dialogic/api/BaseAPI.ts";
-import { mem, MessageContext, Participant, Role } from "./deps/dialogic/mod.ts"
-import { Nixi } from "./nixi/nixi_agent.ts";
-import { PriorityConsumer } from "./application/priority_router.ts";
-import { IMessageConsumer, IMessageProducer } from "./types/ports.types.ts";
-import { RPCResponse, Task } from "./types/domain.types.ts";
-import { InMemToolRegistry } from "./application/InMemToolRegistry.ts";
+import { APIFactory } from "./deps/dialogic/api/APIFactory";
+import { BaseAPI } from "./deps/dialogic/api/BaseAPI";
+import { mem, type MessageContext, type Participant, Role } from "./deps/dialogic/mod"
+import { Nixi } from "./nixi/nixi_agent";
+import { PriorityConsumer } from "./application/priority_router";
+import type { IMessageConsumer, IMessageProducer } from "./types/ports.types";
+import type { RPCResponse, Task } from "./types/domain.types";
+import { InMemToolRegistry } from "./application/InMemToolRegistry";
 
 interface CLIAdapterConfig {
   api: BaseAPI;
@@ -71,7 +71,7 @@ class CLIMessageAdapter implements IMessageConsumer, IMessageProducer {
 
       const task: Task = {
         message: {
-          type: "chatCompletion", // chatCompletion, chatStreamCompletion
+          type: "chatStreamCompletion", // chatCompletion, chatStreamCompletion
           priority: "medium",
           ephemeral: true,
           payload: {}
@@ -95,14 +95,15 @@ class CLIMessageAdapter implements IMessageConsumer, IMessageProducer {
 
 const api: BaseAPI = APIFactory.createAPI({
   type: 'OpenAI',
-  model: Deno.env.get("MODEL")!,
-  baseURL: Deno.env.get("OPENAI_URL")!,
+  model: process.env.MODEL!,
+  baseURL: process.env.OPENAI_URL!,
 });
 
 const toolRegistry: InMemToolRegistry = new InMemToolRegistry('./tools/manifest.json')
 await toolRegistry.reload()
 const participants: Set<Participant> = new Set([
-  { name: "nixi", role: Role.Assistant}
+  { name: "nixi", role: Role.Assistant},
+  { name: "user", role: Role.User}
 ]);
 const chatRegistry = new mem.ChatRegistry(participants);
 const nixi = new Nixi(

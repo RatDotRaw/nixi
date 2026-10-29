@@ -24,10 +24,10 @@ Godot frontend via RabbitMQ. Follows a hexagonal architecture (types → applica
 
 ### Voice (TTS)
 
-- [ ] Process per sentence and enqueue for playback
+- [x] Process per sentence and enqueue for playback
 - [x] Filter out emotions, BBCode, or other XML tags from speech output
-- [ ] Send speech over RabbitMQ correctly
-  - [ ] Godot: Read, enqueue, and play received speech
+- [x] Send speech over RabbitMQ correctly
+  - [x] Godot: Read, enqueue, and play received speech
 
 ### Speech recognition (STT)
 

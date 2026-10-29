@@ -1,10 +1,19 @@
-import { Tool } from "../deps/dialogic/mod.ts";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import type { Tool } from "../deps/dialogic/mod";
 
+const execFileAsync = promisify(execFile);
+
+/** Run playerctl with the given args, returning trimmed stdout. Throws with the trimmed stderr as the message on failure. */
 async function run(args: string[]): Promise<string> {
-  const proc = new Deno.Command("playerctl", { args });
-  const output = await proc.output();
-  if (output.code !== 0) throw new Error(new TextDecoder().decode(output.stderr).trim());
-  return new TextDecoder().decode(output.stdout).trim();
+  try {
+    const { stdout } = await execFileAsync("playerctl", args);
+    return stdout.trim();
+  } catch (e) {
+    // execFile attaches the process' stderr to the rejection, not to its message.
+    const stderr = (e as { stderr?: string }).stderr;
+    throw new Error(stderr?.trim() || (e as Error).message);
+  }
 }
 
 export const musicControlTool: Tool = {
@@ -25,14 +34,10 @@ export const musicControlTool: Tool = {
     const action = args.action as string;
 
     try {
-      const proc = new Deno.Command("playerctl", { args: [action] });
-      const output = await proc.output();
-      const success = output.code === 0;
-      return success
-        ? { callId, result: action === "prev" ? "Previous song is now playing" : action === "next" ? "Next song is now playing" : `Music ${action}ed` }
-        : { callId, result: "", error: new TextDecoder().decode(output.stderr) + ". Inform the user the music control action could not be completed." };
+      await run([action]);
+      return { callId, result: action === "prev" ? "Previous song is now playing" : action === "next" ? "Next song is now playing" : `Music ${action}ed` };
     } catch (e: unknown) {
-      return { callId, result: "", error: `Failed to execute playerctl: ${(e as Error).message}. Please inform the user the music control action could not be completed.` };
+      return { callId, result: "", error: `${(e as Error).message}. Inform the user the music control action could not be completed.` };
     }
   },
 };

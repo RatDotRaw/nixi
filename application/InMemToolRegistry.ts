@@ -1,4 +1,5 @@
-import { Tool, ToolRegistry, ToolResult } from "../deps/dialogic/mod.ts";
+import fs from 'node:fs';
+import type { Tool, ToolRegistry, ToolResult } from "../deps/dialogic/mod";
 
 /** Entry in a tool manifest linking a tool name to its module path. */
 interface ManifestEntry {
@@ -62,13 +63,13 @@ export class InMemToolRegistry implements ToolRegistry {
     this.tools.clear();
 
     try {
-      const manifestContent = await Deno.readTextFile(this.manifestPath);
+      const manifestContent: string = fs.readFileSync(this.manifestPath, "utf8");
       const manifest: Manifest = JSON.parse(manifestContent);
       const baseDir = this.manifestPath.replace(/[^/]*$/, "");
 
       for (const entry of manifest.tools) {
         const modulePath = baseDir + entry.module;
-        const absolutePath = `file://${Deno.cwd()}/${modulePath.replace(/^\.\//, "")}`;
+        const absolutePath = `file://${process.cwd()}/${modulePath.replace(/^\.\//, "")}`;
         const loaded = await import(absolutePath);
         const tool = loaded[entry.toolName] as Tool | undefined;
         if (tool) {

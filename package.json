@@ -1,0 +1,31 @@
+{
+  "name": "nixi",
+  "version": "1.0.0",
+  "description": "Voice- and chat-driven AI assistant agent. Runs locally with Ollama, integrates with a Godot frontend via RabbitMQ. Follows a hexagonal architecture (types → application → adapters).",
+  "homepage": "https://github.com/RatDotRaw/nixi#readme",
+  "bugs": {
+    "url": "https://github.com/RatDotRaw/nixi/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RatDotRaw/nixi.git"
+  },
+  "type": "module",
+  "main": "main_cmd.ts",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "dev": "npx tsx --watch main_cmd.ts",
+    "rabbit": "npx tsx main_rabbitmq.ts",
+    "check": "npx tsc --noEmit",
+    "test": "npx tsx --test **/*_test.ts"
+  },
+  "dependencies": {
+    "amqplib": "^2.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2"
+  }
+}

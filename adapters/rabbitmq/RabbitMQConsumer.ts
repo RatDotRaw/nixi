@@ -1,7 +1,7 @@
 import * as amqplib from "amqplib";
 import { Buffer } from "node:buffer";
-import { IMessageConsumer, IMessageProducer } from "../../types/ports.types.ts";
-import { RPCRequest, RPCResponse, Task } from "../../types/domain.types.ts";
+import type { IMessageConsumer, IMessageProducer } from "../../types/ports.types";
+import type { RPCRequest, RPCResponse, Task } from "../../types/domain.types";
 
 export class RabbitMQConsumer implements IMessageConsumer, IMessageProducer {
   channel: amqplib.Channel | null = null;

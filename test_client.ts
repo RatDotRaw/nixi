@@ -1,6 +1,7 @@
-// deno run --allow-env --allow-net --allow-read rabbitmq_pub.ts
+// To run: npx tsx test_client.ts
 import amqp from "amqplib";
 import { Buffer } from "node:buffer";
+import { createInterface } from "node:readline";
 
 const EXCHANGE = "nixi_topic";      // topic exchange name
 const ROUTING_KEY = "ai.chatcompletion";        // routing key (consumer should bind to this)
@@ -17,9 +18,8 @@ async function main() {
   console.log(`📨 Publishing to exchange: ${EXCHANGE}, routingKey: ${ROUTING_KEY}`);
   console.log("⌨️  Type messages, press Ctrl+D to stop");
 
-  const decoder = new TextDecoder();
-  for await (const chunk of Deno.stdin.readable) {
-    const line = decoder.decode(chunk).trim();
+  for await (const readLine of createInterface({ input: process.stdin })) {
+    const line = readLine.trim();
     if (!line) continue;
 
     channel.publish(EXCHANGE, ROUTING_KEY, Buffer.from(line));

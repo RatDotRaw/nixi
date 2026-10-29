@@ -1,6 +1,6 @@
-import { Message, MessageContext, Role } from "../deps/dialogic/mod.ts";
+import type { Message, MessageContext, Role } from "../deps/dialogic/mod";
 import type { Nixi } from "../nixi/nixi_agent.ts";
-import { Priority, RPCResponse, Task } from "../types/domain.types.ts";
+import type { Priority, RPCResponse, Task } from "../types/domain.types";
 
 const PRIORITY_ORDER: Priority[] = [
   "critical",

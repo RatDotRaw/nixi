@@ -33,7 +33,7 @@
 //   Application code (PriorityConsumer, etc.) should only know about PORTS.
 //   It should NEVER import adapters/ directly.
 
-import { RPCResponse } from "./domain.types.ts";
+import type { RPCResponse } from "./domain.types";
 
 // Any message receiver must have these 3 methods.
 // RabbitMQConsumer has them. CLIMessageAdapter has them.

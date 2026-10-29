@@ -1,7 +1,7 @@
-import {
+import type {
   MessageContext,
   PipelineStage,
-} from "../../../deps/dialogic/types/index.ts";
+} from "../../../deps/dialogic/types/index";
 
 export default class FilterBadWordStage implements PipelineStage {
   name: string = "wordCount";

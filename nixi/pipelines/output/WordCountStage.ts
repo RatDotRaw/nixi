@@ -1,9 +1,9 @@
-import {
+import type {
   MessageContext,
   PipelineStage,
-} from "../../../deps/dialogic/types/index.ts";
-import { MessageBuffer } from "../../../deps/dialogic/memory/mod.ts";
-import { Role } from "../../../deps/dialogic/mod.ts";
+} from "../../../deps/dialogic/types/index";
+import { MessageBuffer } from "../../../deps/dialogic/memory/mod";
+import { Role } from "../../../deps/dialogic/mod";
 
 export default class WordCountStage implements PipelineStage {
   name: string = "wordCount";

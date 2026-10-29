@@ -1,12 +1,12 @@
-import { APIFactory } from "./deps/dialogic/api/APIFactory.ts";
-import { BaseAPI } from "./deps/dialogic/api/BaseAPI.ts";
-import { mem, Participant, Role } from "./deps/dialogic/mod.ts"
-import { Nixi } from "./nixi/nixi_agent.ts";
+import { APIFactory } from "./deps/dialogic/api/APIFactory";
+import { BaseAPI } from "./deps/dialogic/api/BaseAPI";
+import { mem, type Participant, Role } from "./deps/dialogic/mod"
+import { Nixi } from "./nixi/nixi_agent";
 import * as amqplib from "amqplib"
-import { RabbitMQConsumer } from "./adapters/rabbitmq/RabbitMQConsumer.ts";
-import { PriorityConsumer } from "./application/priority_router.ts";
-import { Task } from "./types/domain.types.ts";
-import { InMemToolRegistry } from "./application/InMemToolRegistry.ts";
+import { RabbitMQConsumer } from "./adapters/rabbitmq/RabbitMQConsumer";
+import { PriorityConsumer } from "./application/priority_router";
+import type { Task } from "./types/domain.types";
+import { InMemToolRegistry } from "./application/InMemToolRegistry";
 
 const defaultExchange = "nixi_topic"
 const defaultRoutingKey = 'aireply'
@@ -15,8 +15,8 @@ const defaultRoutingKey = 'aireply'
 // Create api
 const api: BaseAPI = APIFactory.createAPI({
   type: 'OpenAI',
-  model: Deno.env.get("MODEL")!,
-  baseURL: Deno.env.get("OPENAI_URL")!,
+  model: process.env.MODEL!,
+  baseURL: process.env.PENAI_URL!,
 });
 const toolRegistry: InMemToolRegistry = new InMemToolRegistry('./tools/manifest.json')
 await toolRegistry.reload()

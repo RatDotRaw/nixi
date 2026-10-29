@@ -1,10 +1,11 @@
-// To run: arecord -f S16_LE -r 16000 -c 1 | deno task transcribe
+// To run: arecord -f S16_LE -r 16000 -c 1 | npx tsx main_voice.ts
 
-import { InMemToolRegistry } from "./application/InMemToolRegistry.ts";
-import { APIFactory } from "./deps/dialogic/api/APIFactory.ts";
-import { BaseAPI } from "./deps/dialogic/api/BaseAPI.ts";
-import { mem, Participant, Role } from "./deps/dialogic/mod.ts";
-import { Nixi } from "./nixi/nixi_agent.ts";
+import { readSync } from "node:fs";
+import { InMemToolRegistry } from "./application/InMemToolRegistry";
+import { APIFactory } from "./deps/dialogic/api/APIFactory";
+import { BaseAPI } from "./deps/dialogic/api/BaseAPI";
+import { mem, type Participant, Role } from "./deps/dialogic/mod";
+import { Nixi } from "./nixi/nixi_agent";
 
 const LEMONADE_WS =
   "ws://localhost:13305/realtime?model=Moonshine-Small-Streaming";
@@ -16,8 +17,8 @@ let AI_bussy = false;
 
 const api: BaseAPI = APIFactory.createAPI({
   type: "Ollama",
-  model: Deno.env.get("MODEL")!,
-  baseURL: Deno.env.get("OLLAMA_URL")!,
+  model: process.env.MODEL!,
+  baseURL: process.env.OLLAMA_URL!,
 });
 
 const toolRegistry: InMemToolRegistry = new InMemToolRegistry(
@@ -81,7 +82,7 @@ ws.onmessage = async (e) => {
 ws.onerror = (e) => console.error("ws error:", e);
 ws.onclose = () => {
   console.error("disconnected");
-  Deno.exit(0);
+  process.exit(0);
 };
 //#endregion
 
@@ -96,8 +97,8 @@ async function streamAudio() {
   let offset = 0;
 
   while (true) {
-    const n = await Deno.stdin.read(buf.subarray(offset));
-    if (n === null) break;
+    const n = readSync(0, buf, offset, buf.length - offset, null);
+    if (n === 0) break;
     offset += n;
 
     let pos = 0;

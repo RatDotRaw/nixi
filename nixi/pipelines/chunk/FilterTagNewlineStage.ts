@@ -1,4 +1,4 @@
-import { MessageContext, PipelineStage } from "../../../deps/dialogic/types/index.ts";
+import type { MessageContext, PipelineStage } from "../../../deps/dialogic/types/index";
 
 /**
  * Remove newlines right after emotion tag. 
