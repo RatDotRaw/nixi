@@ -2,6 +2,7 @@ import * as amqplib from "amqplib";
 import { Buffer } from "node:buffer";
 import type { IMessageConsumer, IMessageProducer } from "../../types/ports.types";
 import type { RPCRequest, RPCResponse, Task } from "../../types/domain.types";
+import { rpcRequestSchema } from "../../types/domain.schemas";
 
 export class RabbitMQConsumer implements IMessageConsumer, IMessageProducer {
   channel: amqplib.Channel | null = null;
@@ -61,8 +62,10 @@ export class RabbitMQConsumer implements IMessageConsumer, IMessageProducer {
       throw new Error("Channel is null, run connect() first");
 
     try {
-      // decode the body
-      const request: RPCRequest = JSON.parse(msg.content.toString());
+      // decode + validate the body
+      const request: RPCRequest = rpcRequestSchema.parse(
+        JSON.parse(msg.content.toString()),
+      );
       const method = request.type;
       console.log(`rabbitMQ message received: ${msg.fields.routingKey}:${method}`);
       

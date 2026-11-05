@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import type { Tool } from "../deps/dialogic/mod";
+import type { Tool } from "dialogic";
 
 const execFileAsync = promisify(execFile);
 

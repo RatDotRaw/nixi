@@ -1,6 +1,5 @@
-import { MessageBuffer } from "../deps/dialogic/memory/MessageBuffer";
-import { type BaseAPIChatResponse, PipelineAgent, Role, type ToolResult, utils } from "../deps/dialogic/mod";
-import type { Participant, Message, MessageContext, ToolCall, PipelineStage } from "../deps/dialogic/types/index";
+import { MessageBuffer } from "dialogic/memory";
+import { type BaseAPIChatResponse, PipelineAgent, Role, type ToolResult, utils, type Participant, type Message, type TurnContext, type ToolCall, type TurnPipelineStage } from "dialogic";
 import FilterBadWordStage from "./pipelines/chunk/FilterBadWordStage";
 import SentenceSplitStage from "./pipelines/chunk/SentenceSplitStage";
 import TextToSpeechStage from "./pipelines/output/TextToSpeechStage";
@@ -8,9 +7,9 @@ import WordCountStage from "./pipelines/output/WordCountStage";
 import FilterTagNewlineStage from "./pipelines/chunk/FilterTagNewlineStage";
 
 export class Nixi extends PipelineAgent {
-  inputPipelines: PipelineStage[] = []
-  chunkPipelines: PipelineStage[] = []
-  outputPipelines: PipelineStage[] = []
+  inputPipelines: TurnPipelineStage[] = []
+  chunkPipelines: TurnPipelineStage[] = []
+  outputPipelines: TurnPipelineStage[] = []
 
   // resolved once in initialize(); avoids per-turn registry lookups
   private assistant!: Participant
@@ -44,7 +43,7 @@ export class Nixi extends PipelineAgent {
       new FilterTagNewlineStage(),
       new WordCountStage(70, this.messages),
       new FilterBadWordStage(["test"]),
-      new TextToSpeechStage("kokoro-v1", 1, "sage")
+      // new TextToSpeechStage("kokoro-v1", 1, "sage")
     ]
     this.chunkPipelines = [
       new FilterBadWordStage(["test"]),
@@ -59,12 +58,10 @@ export class Nixi extends PipelineAgent {
     this.messages.addRawMsg(msg)
   }
 
-  async act(inputMsg?: Message): Promise<MessageContext> {
+  async act(inputMsg?: Message): Promise<TurnContext> {
     // run inputPipeline & maybe return early
-    let ctx: MessageContext = await this.runInputPipeline({
+    let ctx: TurnContext = await this.runInputPipeline({
       id: crypto.randomUUID(),
-      msgInput: inputMsg,
-      processedInput: inputMsg,
       isStreaming: false,
       isComplete: true,
     })
@@ -73,7 +70,7 @@ export class Nixi extends PipelineAgent {
       return ctx
     }
 
-    const msgJson: Message[] = this.buildMessageHistory(ctx.processedInput)
+    const msgJson: Message[] = this.buildMessageHistory(inputMsg)
 
     let result: BaseAPIChatResponse 
     // TODO: check for finish reason. Also in actStream()
@@ -103,11 +100,9 @@ export class Nixi extends PipelineAgent {
   }
 
   // Currently not feature complete, focusing on act()
-  async *actStream(inputMsg?: Message): AsyncGenerator<MessageContext> {
-    let ctx: MessageContext = await this.runInputPipeline({
+  async *actStream(inputMsg?: Message): AsyncGenerator<TurnContext> {
+    let ctx: TurnContext = await this.runInputPipeline({
       id: crypto.randomUUID(),
-      msgInput: inputMsg,
-      processedInput: inputMsg,
       response: { content: "", participant: this.assistant },
       isStreaming: true, // since this is a streaming response, its always true
       isComplete: false,
@@ -117,12 +112,12 @@ export class Nixi extends PipelineAgent {
       return ctx
     }
 
-    const msgJson: Message[] = this.buildMessageHistory(ctx.processedInput)
+    const msgJson: Message[] = this.buildMessageHistory(inputMsg)
 
     let buffer: string = '';
     let thinkBuffer: string = ''
     const toolcallBuffer: ToolCall[] = []
-    let lastRespCxt: MessageContext | undefined = undefined
+    let lastRespCxt: TurnContext | undefined = undefined
 
     // loop over resp chunks, construct
     for await (const chunk of this.api.streamChatCompletion(msgJson, this.toolRegistry?.listTools())) {
@@ -181,7 +176,7 @@ export class Nixi extends PipelineAgent {
    * @param toolCalls 
    * @returns 
    */
-  async handleToolCalls(ctx: MessageContext, toolCalls: ToolCall[]): Promise<void> {
+  async handleToolCalls(ctx: TurnContext, toolCalls: ToolCall[]): Promise<void> {
     if (!this.toolRegistry) return
     if (toolCalls.length <= 0) return
     
@@ -195,9 +190,6 @@ export class Nixi extends PipelineAgent {
       const result: ToolResult = await this.toolRegistry.executeTool(call.id, call.function.name, this.parseToolArguments(call))
       if (result.newTurn) ctx.needsFollowUp = true;
       ctx.toolResult.push(result)
-
-      console.log(`[TOOL CALL] calling '${call.function.name}'`)
-      console.log(`[TOOL RESULT] ${JSON.stringify(result)}`)
     }
   }
 
@@ -223,7 +215,7 @@ export class Nixi extends PipelineAgent {
   }
 
 //#region pipelines
-  private async runInputPipeline(ctx: MessageContext): Promise<MessageContext> {
+  private async runInputPipeline(ctx: TurnContext): Promise<TurnContext> {
     for (const mw of this.inputPipelines) {
       ctx = await mw.run(ctx)
       if (ctx.haltPipeline) break
@@ -231,7 +223,7 @@ export class Nixi extends PipelineAgent {
     return ctx
   }
 
-  private async runChunkPipeline(ctx: MessageContext): Promise<MessageContext> {
+  private async runChunkPipeline(ctx: TurnContext): Promise<TurnContext> {
     for (const mw of this.chunkPipelines) {
       ctx = await mw.runStream(ctx)
       if (ctx.haltPipeline) break
@@ -239,7 +231,7 @@ export class Nixi extends PipelineAgent {
     return ctx
   }
   
-  private async runOutputPipeline(ctx: MessageContext): Promise<MessageContext> {
+  private async runOutputPipeline(ctx: TurnContext): Promise<TurnContext> {
     for (const mw of this.outputPipelines) {
       ctx = await mw.run(ctx)
       if (ctx.haltPipeline) break
@@ -248,7 +240,7 @@ export class Nixi extends PipelineAgent {
   }
 //#endregion
 
-  persistToMemory(newMessage: MessageContext, input?: Message) {
+  persistToMemory(newMessage: TurnContext, input?: Message) {
     const message: Message = newMessage.response || { participant: this.assistant, content: newMessage.rawResponse || "" }
 
     // add message

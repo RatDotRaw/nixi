@@ -1,12 +1,12 @@
-import type { MessageContext, PipelineStage } from "../../../deps/dialogic/types/index";
+import type { TurnContext, TurnPipelineStage } from "dialogic/types";
 
 /**
  * Remove newlines right after emotion tag. 
  */
-export default class FilterTagNewlineStage implements PipelineStage {
+export default class FilterTagNewlineStage implements TurnPipelineStage {
   name: string = "filterTagNewlineStage";
   
-  run(ctx: MessageContext): Promise<MessageContext> {
+  run(ctx: TurnContext): Promise<TurnContext> {
     if (!ctx.response?.content) return Promise.resolve(ctx)
 
     let output = ctx.response.content;
@@ -28,7 +28,7 @@ export default class FilterTagNewlineStage implements PipelineStage {
     return Promise.resolve(ctx)
   }
 
-  runStream(ctx: MessageContext): Promise<MessageContext> {
+  runStream(ctx: TurnContext): Promise<TurnContext> {
     throw new Error("Method not implemented.");
   }
 

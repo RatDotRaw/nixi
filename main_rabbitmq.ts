@@ -1,6 +1,5 @@
-import { APIFactory } from "./deps/dialogic/api/APIFactory";
-import { BaseAPI } from "./deps/dialogic/api/BaseAPI";
-import { mem, type Participant, Role } from "./deps/dialogic/mod"
+import { APIFactory, BaseAPI } from "dialogic/api";
+import { mem, type Participant, Role } from "dialogic"
 import { Nixi } from "./nixi/nixi_agent";
 import * as amqplib from "amqplib"
 import { RabbitMQConsumer } from "./adapters/rabbitmq/RabbitMQConsumer";

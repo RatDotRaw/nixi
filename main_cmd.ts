@@ -1,6 +1,6 @@
-import { APIFactory } from "./deps/dialogic/api/APIFactory";
-import { BaseAPI } from "./deps/dialogic/api/BaseAPI";
-import { mem, type MessageContext, type Participant, Role } from "./deps/dialogic/mod"
+import readline from 'node:readline';
+import { APIFactory, BaseAPI } from "dialogic/api";
+import { mem, type TurnContext, type Participant, Role, type APIConfig } from "dialogic"
 import { Nixi } from "./nixi/nixi_agent";
 import { PriorityConsumer } from "./application/priority_router";
 import type { IMessageConsumer, IMessageProducer } from "./types/ports.types";
@@ -41,8 +41,8 @@ class CLIMessageAdapter implements IMessageConsumer, IMessageProducer {
   /** Write Agent response to terminal */
   async send(target: string, payload: RPCResponse): Promise<void> {
     if (payload.result) {
-      const result: MessageContext = payload.result;
-      const response = result.response?.content
+      const result: TurnContext = payload.result;
+      const response = result.response?.content || result.rawResponse
       if (result.isComplete && response && response.trim() !== '') {
         console.log("\n-=-=-=-=-=-\n" + response + "\n");
       }
@@ -60,7 +60,14 @@ class CLIMessageAdapter implements IMessageConsumer, IMessageProducer {
     while (this.running) {
       let input: string = ''
       if (this.skipUserTurn === false) {
-        input = await prompt("> ") ?? '';
+        const rl = readline.createInterface({
+          input: process.stdin,
+          output: process.stdout,
+        });
+        input = await new Promise<string>(resolve => rl.question("> ", i => {
+          rl.close();
+          resolve(i ?? '')
+        }))
       }
       this.skipUserTurn = false
 
@@ -93,7 +100,7 @@ class CLIMessageAdapter implements IMessageConsumer, IMessageProducer {
   }
 }
 
-const api: BaseAPI = APIFactory.createAPI({
+let api: BaseAPI = APIFactory.createAPI({
   type: 'OpenAI',
   model: process.env.MODEL!,
   baseURL: process.env.OPENAI_URL!,

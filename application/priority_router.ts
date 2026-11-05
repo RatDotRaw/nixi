@@ -1,4 +1,4 @@
-import type { Message, MessageContext, Role } from "../deps/dialogic/mod";
+import type { Message, TurnContext, Role } from "dialogic";
 import type { Nixi } from "../nixi/nixi_agent.ts";
 import type { Priority, RPCResponse, Task } from "../types/domain.types";
 
@@ -43,10 +43,10 @@ export class PriorityConsumer {
     if (task.message.type.toLocaleLowerCase() === "pause") this.stop();
     else if (task.message.type.toLocaleLowerCase() === "resume") this.start();
     else {
-      console.log(`new Task enqueued`);
       if (task.message.priority) this.queues[task.message.priority].push(task);
       else this.queues["medium" as Priority].push(task);
-
+      
+      console.info(`[PriorityConsumer] New Task enqueued`);
       if (this.autostart && !this.isPaused) this.start();
     }
   }
@@ -73,13 +73,13 @@ export class PriorityConsumer {
     }
 
     this.running = true;
-    console.log(`Starting priority queue polling`);
+    console.info(`[PriorityConsumer] Starting priority queue polling`);
 
     do {
       const msg: Task | undefined = this.dequeue();
       if (!msg) continue;
       try {
-        console.log(`Task: running`);
+        console.log(`[PriorityConsumer] Task queue running`);
         let result: RPCResponse | undefined;
         // route message to correct function call
         const msgType = msg.message.type;
@@ -92,8 +92,8 @@ export class PriorityConsumer {
             await this.chatStreamCompletion(msg, msg.replyTo);
             break;
           default:
-            console.info(
-              `Task with no valid type, received: ${msg.message.type}`,
+            console.warn(
+              `[PriorityConsumer] Task with no valid type, received: ${msg.message.type}`,
             );
         }
 
@@ -138,7 +138,7 @@ export class PriorityConsumer {
       throw new Error("Missing or invalid parameters: " + String(payload));
     const payloadObj = payload as Record<string, unknown>; // Safe cast for quick access
 
-    let respMsg: MessageContext;
+    let respMsg: TurnContext;
     if (payloadObj.content === undefined && payloadObj.role === undefined) {
       respMsg = await this.agent.act(); // no imput, trigger only
     } else {

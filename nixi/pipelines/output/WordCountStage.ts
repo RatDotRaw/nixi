@@ -1,11 +1,11 @@
 import type {
-  MessageContext,
-  PipelineStage,
-} from "../../../deps/dialogic/types/index";
-import { MessageBuffer } from "../../../deps/dialogic/memory/mod";
-import { Role } from "../../../deps/dialogic/mod";
+  TurnContext,
+  TurnPipelineStage,
+} from "dialogic/types";
+import { MessageBuffer } from "dialogic/memory";
+import { Role } from "dialogic";
 
-export default class WordCountStage implements PipelineStage {
+export default class WordCountStage implements TurnPipelineStage {
   name: string = "wordCount";
 
   constructor(
@@ -13,7 +13,7 @@ export default class WordCountStage implements PipelineStage {
     private chatRegistry: MessageBuffer,
   ) {}
 
-  run(ctx: MessageContext): Promise<MessageContext> {
+  run(ctx: TurnContext): Promise<TurnContext> {
     if (!ctx.response?.content) return Promise.resolve(ctx);
 
     const wordcount = this.countVisibleWords(ctx.response.content);
@@ -30,7 +30,7 @@ export default class WordCountStage implements PipelineStage {
     return Promise.resolve(ctx);
   }
 
-  runStream(ctx: MessageContext): Promise<MessageContext> {
+  runStream(ctx: TurnContext): Promise<TurnContext> {
     return this.run(ctx);
   }
 

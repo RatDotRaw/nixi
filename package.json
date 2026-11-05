@@ -16,13 +16,15 @@
     "doc": "docs"
   },
   "scripts": {
-    "dev": "npx tsx --watch main_cmd.ts",
+    "dev": "npx tsx --env-file .env --watch main_cmd.ts",
     "rabbit": "npx tsx main_rabbitmq.ts",
     "check": "npx tsc --noEmit",
-    "test": "npx tsx --test **/*_test.ts"
+    "test": "npx tsx --test \"**/*_test.ts\""
   },
   "dependencies": {
-    "amqplib": "^2.2.0"
+    "dialogic": "file:deps/dialogic",
+    "amqplib": "^2.2.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

@@ -1,9 +1,9 @@
 import type {
-  MessageContext,
-  PipelineStage,
-} from "../../../deps/dialogic/types/index";
+  TurnContext,
+  TurnPipelineStage,
+} from "dialogic/types";
 
-export default class FilterBadWordStage implements PipelineStage {
+export default class FilterBadWordStage implements TurnPipelineStage {
   name: string = "wordCount";
 
   terms: string[] = [];
@@ -13,7 +13,7 @@ export default class FilterBadWordStage implements PipelineStage {
     this.terms = terms.sort((a, b) => a.length - b.length);
   }
 
-  run(ctx: MessageContext): Promise<MessageContext> {
+  run(ctx: TurnContext): Promise<TurnContext> {
     const sentence: string = ctx.response?.content || ctx.rawResponse || "";
     if (!ctx.response?.content) return Promise.resolve(ctx);
 
@@ -21,7 +21,7 @@ export default class FilterBadWordStage implements PipelineStage {
     return Promise.resolve(ctx);
   }
 
-  runStream(ctx: MessageContext): Promise<MessageContext> {
+  runStream(ctx: TurnContext): Promise<TurnContext> {
     const sentence: string = ctx.response?.content || ctx.rawResponse || "";
     if (!ctx.response?.content) return Promise.resolve(ctx);
 

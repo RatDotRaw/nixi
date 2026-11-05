@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import type { Tool, ToolRegistry, ToolResult } from "../deps/dialogic/mod";
+import type { Tool, ToolRegistry, ToolResult } from "dialogic";
 
 /** Entry in a tool manifest linking a tool name to its module path. */
 interface ManifestEntry {
@@ -32,28 +32,39 @@ export class InMemToolRegistry implements ToolRegistry {
 
   /** Register a tool by name. */
   registerTool(tool: Tool): void {
+    console.info(`[InMemToolRegistry] registering tool '${tool.name}'`)
     this.tools.set(tool.name, tool);
   }
 
   /** Remove a tool from the registry by name. */
   unregisterTool(name: string): void {
+    console.info(`[InMemToolRegistry] Unregistering tool '${name}'`)
     this.tools.delete(name);
   }
 
   /** Execute a tool by name with the given parameters and call ID. */
   async executeTool(callId: string, name: string, parameters: Record<string, unknown>): Promise<ToolResult> {
-    if (callId !== 'string') throw new Error("callId was not set. Find out why and fix it.");
+    if (typeof callId !== 'string') throw new Error("callId was not set. Find out why and fix it.");
     const tool = this.tools.get(name);
     if (!tool) return { callId, result: "", error: `Tool '${name}' not found` }
 
     try {
+      console.info(`[InMemToolRegistry] Calling '${tool.name}' with id '${callId}'`)
       const response = await tool.handler(callId, parameters)
       const result = typeof response === "string" ? response : response.result;
       const error = typeof response === "string" ? undefined : response.error;
       const newTurn = typeof response !== "string" ? response.newTurn : undefined;
-      return { callId, result, error, newTurn };
+
+      const toolResult: ToolResult = {
+        callId, 
+        result, 
+        error,
+        newTurn
+      }
+      console.info(`[InMemToolRegistry] Tool Result for '${tool.name}': ${JSON.stringify(toolResult)}`)
+      return toolResult;
     } catch (e) {
-      console.error(`[ChatService] Tool ${name} error:`, (e as Error).message);
+      console.error(`[InMemToolRegistry] Tool ${name} error:`, (e as Error).message);
       return { callId, result: "", error: (e as Error).message };
     }
   }
@@ -80,6 +91,6 @@ export class InMemToolRegistry implements ToolRegistry {
       console.error(`Failed to load tools: ${(e as Error).message}`);
     }
 
-    console.log(`[TOOLS]: loaded ${this.tools.size} tools`);
+    console.log(`[InMemToolRegistry]: loaded ${this.tools.size} tools`);
   }
 }

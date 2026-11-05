@@ -3,12 +3,12 @@ import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import type {
-  MessageContext,
-  PipelineStage,
-} from "../../../deps/dialogic/types/index.ts";
+  TurnContext,
+  TurnPipelineStage,
+} from "dialogic/types";
 import { stripXMLTags, stripEmotionTags, splitSentence } from "../../helpers";
 
-export default class TextToSpeechStage implements PipelineStage {
+export default class TextToSpeechStage implements TurnPipelineStage {
   name: string = "textToSpeech";
   last_played_sentence: string = "";
 
@@ -23,7 +23,7 @@ export default class TextToSpeechStage implements PipelineStage {
     public CHANNELS: number = 1,
   ) {}
 
-  async run(ctx: MessageContext): Promise<MessageContext> {
+  async run(ctx: TurnContext): Promise<TurnContext> {
     if (!ctx.response?.content) return Promise.resolve(ctx);
 
     // flush old bytes
@@ -42,10 +42,16 @@ export default class TextToSpeechStage implements PipelineStage {
     }
 
     console.log(`filtered text: ${filteredText}`)
-    const rawAudio = await this.fetchTTS(filteredText);
-    const filteredAudio = await this.shiftPitch(rawAudio);
 
-    
+    // Audio is an enrichment: a missing/broken TTS server must not kill the chat turn.
+    let filteredAudio: Uint8Array;
+    try {
+      filteredAudio = await this.shiftPitch(await this.fetchTTS(filteredText));
+    } catch (err) {
+      console.warn(`[TTS] skipped for "${filteredText.slice(0, 40)}"`, err);
+      return Promise.resolve(ctx);
+    }
+
     ctx.AudioMessage = {
       id: ctx.id,
       format: "wav",
@@ -61,7 +67,7 @@ export default class TextToSpeechStage implements PipelineStage {
     return Promise.resolve(ctx);
   }
 
-  runStream(ctx: MessageContext): Promise<MessageContext> {
+  runStream(ctx: TurnContext): Promise<TurnContext> {
     return this.run(ctx);
   }
 
@@ -76,15 +82,21 @@ export default class TextToSpeechStage implements PipelineStage {
     };
     if (this.VOICE) body.voice = this.VOICE;
 
-    const res = await fetch(this.TTS_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
+    // Surface which endpoint failed; the raw `fetch failed` hides the URL.
+    let res: Response;
+    try {
+      res = await fetch(this.TTS_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    } catch (err) {
+      throw new Error(`TTS server unreachable at ${this.TTS_URL}`, { cause: err });
+    }
 
     if (!res.ok) {
-      console.error("TTS error:", res.status, await res.text());
-      process.exit(1);
+      const detail = await res.text();
+      throw new Error(`TTS server at ${this.TTS_URL} responded ${res.status}: ${detail.slice(0, 200)}`);
     }
 
     const audio = new Uint8Array(await res.arrayBuffer());

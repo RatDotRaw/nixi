@@ -1,4 +1,4 @@
-import type { Tool } from "../deps/dialogic/mod";
+import type { Tool } from "dialogic";
 
 export const TimeInfoTool: Tool = {
   name: "get_time",
