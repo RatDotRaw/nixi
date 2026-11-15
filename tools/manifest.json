@@ -5,10 +5,6 @@
       "module": "music_control.ts"
     },
     {
-      "toolName": "musicInfoTool",
-      "module": "music_control.ts"
-    },
-    {
       "toolName": "TimeInfoTool",
       "module": "time.ts"
     }
