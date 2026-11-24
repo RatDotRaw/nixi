@@ -1,8 +1,9 @@
 import * as amqplib from "amqplib";
 import { Buffer } from "node:buffer";
 import type { IMessageConsumer, IMessageProducer } from "../../types/ports.types";
-import type { RPCRequest, RPCResponse, Task } from "../../types/domain.types";
-import { rpcRequestSchema } from "../../types/domain.schemas";
+import type { Task } from "../../types/domain.types";
+import { RpcRequestSchema } from "../../types/domain.schemas";
+import type { RpcRequest, RpcResponse } from "../../types/rpc.types";
 
 export class RabbitMQConsumer implements IMessageConsumer, IMessageProducer {
   channel: amqplib.Channel | null = null;
@@ -63,16 +64,16 @@ export class RabbitMQConsumer implements IMessageConsumer, IMessageProducer {
 
     try {
       // decode + validate the body
-      const request: RPCRequest = rpcRequestSchema.parse(
+      const request: RpcRequest = RpcRequestSchema.parse(
         JSON.parse(msg.content.toString()),
       );
-      const method = request.type;
+      const method = request.method;
       console.log(`rabbitMQ message received: ${msg.fields.routingKey}:${method}`);
       
       const task: Task = {
-        message: request,
-        replyTo: async (resp: RPCResponse) => {
-          resp.correlationId = resp.correlationId ?? request.correlationId;
+        message: request.params,
+        replyTo: async (resp: RpcResponse) => {
+          resp.id = request.id;
           this.send(msg.properties.replyTo, resp)
         }
       }
@@ -91,7 +92,7 @@ export class RabbitMQConsumer implements IMessageConsumer, IMessageProducer {
 
   async send(
     replyTo: string | undefined,
-    payload: RPCResponse,
+    payload: RpcResponse,
     options: amqplib.Options.Publish = {},
   ): Promise<void> {
     if (!this.channel)

@@ -1,6 +1,6 @@
 import type { Message, TurnContext, Role } from "dialogic";
-import type { Nixi } from "../nixi/nixi_agent.ts";
 import type { Priority, RPCResponse, Task } from "../types/domain.types";
+import type { TaskRouter } from "./task_router";
 
 const PRIORITY_ORDER: Priority[] = [
   "critical",
@@ -25,7 +25,7 @@ export class PriorityConsumer {
   autostop: boolean;
 
   constructor(
-    private readonly agent: Nixi,
+    private readonly taskRouter: TaskRouter,
     options?: {
       autostart?: boolean;
       autostop?: boolean;
