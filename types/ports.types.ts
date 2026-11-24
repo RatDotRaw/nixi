@@ -33,7 +33,15 @@
 //   Application code (PriorityConsumer, etc.) should only know about PORTS.
 //   It should NEVER import adapters/ directly.
 
+import type {
+  Agent,
+  Message,
+  Participant,
+  Runner,
+  TurnEvent,
+} from "dialogic";
 import type { RPCResponse } from "./domain.types";
+import type { ChatSession } from "dialogic/memory";
 
 // Any message receiver must have these 3 methods.
 // RabbitMQConsumer has them. CLIMessageAdapter has them.
@@ -49,4 +57,31 @@ export interface IMessageConsumer {
 // CLIMessageAdapter.send() prints to the console.
 export interface IMessageProducer {
   send(target: string, payload: RPCResponse): Promise<void>;
+}
+
+export interface SessionManagerPort {
+  create(
+    id: string,
+    agents: Iterable<Agent>,
+    users?: Iterable<Participant>,
+    runner?: Runner,
+  ): Promise<ChatSession>;
+  add(id: string, session: ChatSession, runner: Runner): void;
+  getSession(id: string): ChatSession | undefined;
+  getRunner(id: string): Runner | undefined;
+  delete(id: string): void;
+  setRunner(id: string, runner?: Runner): void;
+}
+
+export interface SessionRunnerPort {
+  runAct(
+    sessionId: string,
+    message?: Message,
+    agent?: Agent,
+  ): Promise<TurnEvent[]>;
+  runActStream(
+    sessionId: string,
+    message?: Message,
+    agent?: Agent,
+  ): AsyncGenerator<TurnEvent>;
 }

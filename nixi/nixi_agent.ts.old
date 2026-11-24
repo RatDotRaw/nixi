@@ -1,5 +1,5 @@
 import { MessageBuffer } from "dialogic/memory";
-import { type BaseAPIChatResponse, PipelineAgent, Role, type ToolResult, utils, type Participant, type Message, type TurnContext, type ToolCall, type TurnPipelineStage } from "dialogic";
+import { type BaseAPIChatResponse, PipelineAgent, Role, type ToolResult, utils, type Participant, type Message, type TurnContext, type ToolCall, type TurnPipelineStage, type InputPipelineStage, type InputState } from "dialogic";
 import FilterBadWordStage from "./pipelines/chunk/FilterBadWordStage";
 import SentenceSplitStage from "./pipelines/chunk/SentenceSplitStage";
 import TextToSpeechStage from "./pipelines/output/TextToSpeechStage";
@@ -7,7 +7,7 @@ import WordCountStage from "./pipelines/output/WordCountStage";
 import FilterTagNewlineStage from "./pipelines/chunk/FilterTagNewlineStage";
 
 export class Nixi extends PipelineAgent {
-  inputPipelines: TurnPipelineStage[] = []
+  inputPipelines: InputPipelineStage[] = []
   chunkPipelines: TurnPipelineStage[] = []
   outputPipelines: TurnPipelineStage[] = []
 
@@ -29,7 +29,7 @@ export class Nixi extends PipelineAgent {
     const persona = await utils.loadPrompt("persona.md", "./data/prompts");
     const expressions = await utils.loadPrompt("emotions.md", "./data/prompts");
     const bbcode = await utils.loadPrompt("bbcode-xml.md", "./data/prompts");
-    this.system.add("/no_think", { staticRole: Role.System }) // disable thinking for qwen 3 models
+    // this.system.add("/no_think", { staticRole: Role.System }) // disable thinking for qwen 3 models
     this.system.add(persona, { staticRole: Role.System });
     this.system.add(expressions, { staticRole: Role.System });
     // system.add(bbcode, { staticRole: Role.System });
@@ -40,14 +40,14 @@ export class Nixi extends PipelineAgent {
 
     // assing pipelines
     this.outputPipelines = [
-      new FilterTagNewlineStage(),
-      new WordCountStage(70, this.messages),
+      // new FilterTagNewlineStage(),
+      // new WordCountStage(70, this.messages),
       new FilterBadWordStage(["test"]),
       // new TextToSpeechStage("kokoro-v1", 1, "sage")
     ]
     this.chunkPipelines = [
       new FilterBadWordStage(["test"]),
-      new SentenceSplitStage(),
+      // new SentenceSplitStage(),
     ]
 
     this.initialized = true
@@ -59,18 +59,26 @@ export class Nixi extends PipelineAgent {
   }
 
   async act(inputMsg?: Message): Promise<TurnContext> {
-    // run inputPipeline & maybe return early
-    let ctx: TurnContext = await this.runInputPipeline({
+    let ctx: TurnContext = {
       id: crypto.randomUUID(),
       isStreaming: false,
-      isComplete: true,
-    })
+      isComplete: true
+    }
+    
+    // run inputPipeline & maybe return early
+    let ctxIn: InputState | undefined
+    if (inputMsg) {
+      ctxIn = await this.runInputPipeline({
+        id: crypto.randomUUID(),
+        RawInput: inputMsg,
+      })
+    }
     if (ctx.haltPipeline) {
       ctx.isComplete = true
       return ctx
     }
 
-    const msgJson: Message[] = this.buildMessageHistory(inputMsg)
+    const msgJson: Message[] = this.buildMessageHistory(ctxIn)
 
     let result: BaseAPIChatResponse 
     // TODO: check for finish reason. Also in actStream()
@@ -101,18 +109,27 @@ export class Nixi extends PipelineAgent {
 
   // Currently not feature complete, focusing on act()
   async *actStream(inputMsg?: Message): AsyncGenerator<TurnContext> {
-    let ctx: TurnContext = await this.runInputPipeline({
+    let ctx: TurnContext ={
       id: crypto.randomUUID(),
       response: { content: "", participant: this.assistant },
       isStreaming: true, // since this is a streaming response, its always true
       isComplete: false,
-    })
+    }
+
+    // run inputPipeline & maybe return early
+    let ctxIn: InputState | undefined
+    if (inputMsg) {
+      ctxIn = await this.runInputPipeline({
+        id: crypto.randomUUID(),
+        RawInput: inputMsg,
+      })
+    }
     if (ctx.haltPipeline) {
       ctx.isComplete = true
       return ctx
     }
 
-    const msgJson: Message[] = this.buildMessageHistory(inputMsg)
+    const msgJson: Message[] = this.buildMessageHistory(ctxIn)
 
     let buffer: string = '';
     let thinkBuffer: string = ''
@@ -155,11 +172,11 @@ export class Nixi extends PipelineAgent {
     if (lastRespCxt) {
       lastRespCxt.thinking = thinkBuffer;
       lastRespCxt.rawResponse = buffer;
-      lastRespCxt.isStreaming = false;
       lastRespCxt.isComplete = true;
 
       // finally run post process
       lastRespCxt = await this.runOutputPipeline(lastRespCxt)
+      if (lastRespCxt.haltPipeline) return yield lastRespCxt;
 
       // handle tool calls.
       await this.handleToolCalls(lastRespCxt, toolcallBuffer)
@@ -203,19 +220,20 @@ export class Nixi extends PipelineAgent {
     }
   }
 
-  buildMessageHistory(input?: Message): Message[] {
+  buildMessageHistory(input?: InputState): Message[] {
     // build message history including system and current memory
     const msgJson: Message[] = [
       ...this.system.getMessagesEffectiveRole(),
       ...this.messages.getMessagesEffectiveRole(),
     ]
-    if (input) msgJson.push(input)
+    if (input) msgJson.push(input.processedInput || input.RawInput)
+    console.info(`[NIXI AGENT] total of ${msgJson.length} messages`)
 
     return msgJson
   }
 
 //#region pipelines
-  private async runInputPipeline(ctx: TurnContext): Promise<TurnContext> {
+  private async runInputPipeline(ctx: InputState): Promise<InputState> {
     for (const mw of this.inputPipelines) {
       ctx = await mw.run(ctx)
       if (ctx.haltPipeline) break

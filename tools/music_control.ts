@@ -71,7 +71,7 @@ async function getMusicInfo(): Promise<string> {
 export const musicControlTool: Tool = {
   name: "music_control",
   description:
-    "Control music playback or get information about the current song. Actions: play, pause, previous, next, info.",
+    "Control music playback or get info about the current music playback. Actions: play, pause, previous, next, info.",
   parameters: {
     type: "object",
     properties: {

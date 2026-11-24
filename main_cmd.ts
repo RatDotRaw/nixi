@@ -6,6 +6,7 @@ import { PriorityConsumer } from "./application/priority_router";
 import type { IMessageConsumer, IMessageProducer } from "./types/ports.types";
 import type { RPCResponse, Task } from "./types/domain.types";
 import { InMemToolRegistry } from "./application/InMemToolRegistry";
+import { MockAPI } from './deps/dialogic/src/api/MockAPI';
 
 interface CLIAdapterConfig {
   api: BaseAPI;
@@ -105,6 +106,7 @@ let api: BaseAPI = APIFactory.createAPI({
   model: process.env.MODEL!,
   baseURL: process.env.OPENAI_URL!,
 });
+// api = new MockAPI({ type: "Custom", model: "Mock" })
 
 const toolRegistry: InMemToolRegistry = new InMemToolRegistry('./tools/manifest.json')
 await toolRegistry.reload()
