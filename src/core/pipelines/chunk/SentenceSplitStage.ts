@@ -2,7 +2,7 @@ import type {
   TurnContext,
   TurnPipelineStage,
 } from "dialogic/types";
-import { splitSentence } from "../../helpers";
+import { splitSentence } from "../helpers";
 
 /**
  * Holds incomplete sentences back until they are complete.

@@ -4,14 +4,14 @@ import {
   type Runner,
 } from "dialogic";
 import { ChatSession } from "dialogic/memory";
-import type { SessionManagerPort } from "../types/ports.types";
+import type { ChatSessionManagerPort } from "./ports.types";
 
 interface sessionRunnerPair {
   session: ChatSession;
   runner: Runner | undefined;
 }
 
-export class SessionManager implements SessionManagerPort {
+export class SessionManager implements ChatSessionManagerPort {
   private sessions = new Map<string, sessionRunnerPair>();
 
   constructor(public defaultRunner: Runner) {}
@@ -34,8 +34,12 @@ export class SessionManager implements SessionManagerPort {
     this.sessions.set(id, { session, runner });
   }
 
-  getSession(id: string): ChatSession | undefined {
-    return this.sessions.get(id)?.session;
+  get(id: string): ChatSession {
+    const ses = this.sessions.get(id)?.session;
+    if (!ses) {
+      throw new Error(`Session with id: "${id}"`);
+    }
+    return ses
   }
   getRunner(id: string): Runner | undefined {
     return this.sessions.get(id)?.runner

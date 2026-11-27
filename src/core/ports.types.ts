@@ -40,13 +40,13 @@ import type {
   Runner,
   TurnEvent,
 } from "dialogic";
-import type { RPCResponse } from "./domain.types";
 import type { ChatSession } from "dialogic/memory";
+import type { RpcResponse } from "../domain/domain.types";
 
 // Any message receiver must have these 3 methods.
 // RabbitMQConsumer has them. CLIMessageAdapter has them.
 // If you write a new adapter (e.g. HTTP), it must have them too.
-export interface IMessageConsumer {
+export interface JsonRpcConsumer {
   connect(): Promise<void>;
   disconnect(): Promise<void>;
   onMessage(message: any): void;
@@ -55,11 +55,12 @@ export interface IMessageConsumer {
 // Any message sender must have this 1 method.
 // RabbitMQConsumer.send() publishes to a queue.
 // CLIMessageAdapter.send() prints to the console.
-export interface IMessageProducer {
-  send(target: string, payload: RPCResponse): Promise<void>;
+export interface JsonRpcProducer {
+  send(target: string, payload: RpcResponse): Promise<void>;
 }
 
-export interface SessionManagerPort {
+/** Holds all ChatMessage sessions */
+export interface ChatSessionManagerPort {
   create(
     id: string,
     agents: Iterable<Agent>,
@@ -67,20 +68,21 @@ export interface SessionManagerPort {
     runner?: Runner,
   ): Promise<ChatSession>;
   add(id: string, session: ChatSession, runner: Runner): void;
-  getSession(id: string): ChatSession | undefined;
-  getRunner(id: string): Runner | undefined;
+  get(id: string): ChatSession;
   delete(id: string): void;
+  getRunner(id: string): Runner | undefined;
   setRunner(id: string, runner?: Runner): void;
 }
 
-export interface SessionRunnerPort {
+export interface ChatSessionRunnerPort {
   runAct(
-    sessionId: string,
+    session: ChatSession,
     message?: Message,
     agent?: Agent,
+    runner?: Runner
   ): Promise<TurnEvent[]>;
   runActStream(
-    sessionId: string,
+    session: ChatSession,
     message?: Message,
     agent?: Agent,
   ): AsyncGenerator<TurnEvent>;

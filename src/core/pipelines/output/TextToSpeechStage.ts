@@ -6,7 +6,7 @@ import type {
   TurnContext,
   TurnPipelineStage,
 } from "dialogic/types";
-import { stripXMLTags, stripEmotionTags, splitSentence } from "../../helpers";
+import { stripXMLTags, stripEmotionTags, splitSentence } from "../helpers";
 
 export default class TextToSpeechStage implements TurnPipelineStage {
   name: string = "textToSpeech";

@@ -19,7 +19,7 @@
     "dev": "npx tsx --env-file .env --watch main_cmd.ts",
     "rabbit": "npx tsx main_rabbitmq.ts",
     "check": "npx tsc --noEmit",
-    "test": "npx tsx --test \"**/*_test.ts\""
+    "test": "npx tsx --test \"deps/**/*_test.ts\" \"src/**/*_test.ts\""
   },
   "dependencies": {
     "dialogic": "file:deps/dialogic",

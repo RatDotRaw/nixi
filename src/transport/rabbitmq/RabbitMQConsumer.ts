@@ -1,11 +1,11 @@
 import * as amqplib from "amqplib";
 import { Buffer } from "node:buffer";
-import type { IMessageConsumer, IMessageProducer } from "../../types/ports.types";
-import type { Task } from "../../types/domain.types";
-import { RpcRequestSchema } from "../../types/domain.schemas";
-import type { RpcRequest, RpcResponse } from "../../types/rpc.types";
+import type { JsonRpcConsumer, JsonRpcProducer } from "../../core/ports.types";
+import { RpcRequestBaseSchema } from "../../domain/domain.schemas";
+import type { RpcRequest, RpcResponse } from "../../domain/domain.types";
+import type { Dispatcher } from "../../core/dispatcher";
 
-export class RabbitMQConsumer implements IMessageConsumer, IMessageProducer {
+export class RabbitMQConsumer implements JsonRpcConsumer, JsonRpcProducer {
   channel: amqplib.Channel | null = null;
   queueName: string = "";
 
@@ -14,7 +14,7 @@ export class RabbitMQConsumer implements IMessageConsumer, IMessageProducer {
     protected exchangeName: string = "nixi_topic",
     protected topics: string[],
     public defaultRoutingKey: string,
-    private handler: (msg: Task) => void,
+    private dispatcher: Dispatcher,
   ) {}
 
   async connect() {
@@ -24,7 +24,7 @@ export class RabbitMQConsumer implements IMessageConsumer, IMessageProducer {
 
     await channel.prefetch(1); // limit amount of jobs at a time on this channel
 
-    // create exhange
+    // create exchange
     await channel.assertExchange(this.exchangeName, "topic", {
       durable: false,
     });
@@ -64,20 +64,29 @@ export class RabbitMQConsumer implements IMessageConsumer, IMessageProducer {
 
     try {
       // decode + validate the body
-      const request: RpcRequest = RpcRequestSchema.parse(
-        JSON.parse(msg.content.toString()),
+      const request: RpcRequest = RpcRequestBaseSchema.parse(
+        JSON.parse(msg.content.toString())
       );
       const method = request.method;
       console.log(`rabbitMQ message received: ${msg.fields.routingKey}:${method}`);
       
-      const task: Task = {
-        message: request.params,
-        replyTo: async (resp: RpcResponse) => {
-          resp.id = request.id;
-          this.send(msg.properties.replyTo, resp)
+      this.dispatcher(request, {
+        emit: async (event: string, data: unknown) => {
+          this.send(msg.properties.replyTo, {
+            id: request.id,
+            result: data,
+          })
+        },
+        emitError: async (code, message) => {
+          this.send(msg.properties.replyTo, {
+            id: request.id,
+            error: {
+              code,
+              message
+            }
+          })
         }
-      }
-      this.handler(task);
+      });
     } catch (error) {
       console.error("Task failed:", error);
       const rpcError = {
@@ -86,22 +95,20 @@ export class RabbitMQConsumer implements IMessageConsumer, IMessageProducer {
           message: error instanceof Error ? error.message : String(error),
         },
       };
-      this.send(msg.properties.replyTo, rpcError)
+      // TODO: Send error to client
+      // this.send(msg.properties.replyTo, rpcError)
     }
   }
 
   async send(
     replyTo: string | undefined,
     payload: RpcResponse,
-    options: amqplib.Options.Publish = {},
+    publishOptions: amqplib.Options.Publish = {},
   ): Promise<void> {
     if (!this.channel)
       throw new Error("Channel not initialized. Call connect() first.");
 
-    const { correlationId } = payload;
-    const publishOptions = { correlationId, ...options };
     const buffer = Buffer.from(JSON.stringify(payload));
-
     const ok = replyTo
       ? this.channel.publish("", replyTo, buffer, publishOptions)
       : this.channel.publish(

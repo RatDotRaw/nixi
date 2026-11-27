@@ -1,48 +1,58 @@
 import { APIFactory, BaseAPI } from "dialogic/api";
-import { mem, type Participant, Role } from "dialogic"
-import { Nixi } from "./nixi/nixi_agent";
+import { type Agent, mem, type Participant, Role, Runner, utils } from "dialogic"
 import * as amqplib from "amqplib"
-import { RabbitMQConsumer } from "./adapters/rabbitmq/RabbitMQConsumer";
-import { PriorityConsumer } from "./application/priority_router";
-import type { Task } from "./types/domain.types";
-import { InMemToolRegistry } from "./application/InMemToolRegistry";
+import { InMemToolRegistry } from "./src/core/tools/In-mem-registry";
+import { RabbitMQConsumer } from "./src/transport/rabbitmq/RabbitMQConsumer";
+import { SessionManager } from "./src/core/SessionManager";
+import { SessionRunner } from "./src/core/SessionRunner";
+import { mergeOperations } from "./src/core/operations";
+import { createChatOperations } from "./src/core/operations/chat";
+import { createDispatcher } from "./src/core/dispatcher";
 
+const sessionId = "cli";
 const defaultExchange = "nixi_topic"
 const defaultRoutingKey = 'aireply'
 
-//#region nixi
-// Create api
-const api: BaseAPI = APIFactory.createAPI({
-  type: 'OpenAI',
+const api = APIFactory.createAPI({
+  type: "OpenAI",
   model: process.env.MODEL!,
-  baseURL: process.env.PENAI_URL!,
+  baseURL: process.env.OPENAI_URL!,
 });
-const toolRegistry: InMemToolRegistry = new InMemToolRegistry('./tools/manifest.json')
-await toolRegistry.reload()
-const participants: Set<Participant> = new Set([ // create participant set, chatRegistry and agent. This allows us to use these seperately later. 
-  {name: "nixi", role: Role.Assistant}
-])
-const chatRegistry = new mem.ChatRegistry(participants)
-const nixi = new Nixi(
-  "nixi", 
-  api,
-  participants,
-  chatRegistry
-);
-await nixi.initialize()
-//#endregion
+
+// load core
+const toolRegistry = new InMemToolRegistry("./tools/manifest.json");
+await toolRegistry.reload();
+const defaultRunner = new Runner(api, toolRegistry);
+const sessionManager = new SessionManager(defaultRunner);
+const sessionRunner = new SessionRunner(defaultRunner);
+
+// assemble operations & dispatcher
+const operations = mergeOperations(
+  createChatOperations({ sessions: sessionManager, sessionRunner})
+)
+const dispatcher = createDispatcher(operations)
+
+// loading nixi personality
+const user: Participant = { name: "user", role: Role.User };
+const agent: Agent = {
+  participant: { name: "nixi", role: Role.Assistant },
+  systemPrompt: await utils.loadPrompt("persona.md", "./data/prompts"),
+  history: "full",
+};
+await sessionManager.create(sessionId, [agent], [user]);
+
+
 
 // Connect to rabbitMQ worker
 const connection = await amqplib.connect("amqp://nixi_project_rabMQ_PM:YoulNeverGuessThisPasswordAndIllChangeItIfYouDo@localhost:36675");
 console.log("connected!")
 
-const priorityQueue = new PriorityConsumer(nixi)
 const agentTaskConsumer: RabbitMQConsumer = new RabbitMQConsumer(
   connection,
   defaultExchange,
   ['ai.chatCompletion', 'ai.streamchatCompletion'],
   'ai.chatresponse',
-  (task: Task) => priorityQueue.enqueue(task)
+  dispatcher
 )
 
 agentTaskConsumer.connect()

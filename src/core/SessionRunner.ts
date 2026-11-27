@@ -4,32 +4,25 @@ import {
   type InputState,
   type Message,
   type Runner,
-  type ToolCall,
   type TurnEvent,
 } from "dialogic";
 import type { ChatSession } from "dialogic/memory";
-import type { SessionRunnerPort } from "../types/ports.types";
-import type { SessionManager } from "./SessionManager";
-import { run } from "node:test";
+import type { ChatSessionRunnerPort } from "./ports.types";
 
-export class SessionRunner implements SessionRunnerPort {
+export class SessionRunner implements ChatSessionRunnerPort {
   constructor(
-    public sessionManager: SessionManager,
     public defaultRunner: Runner,
   ) {}
 
   async runAct(
-    sessionId: string,
+    session: ChatSession,
     message?: Message,
     agent?: Agent,
+    runner?: Runner
   ): Promise<TurnEvent[]> {
     let events: TurnEvent[] = [];
 
-    // find the session and runner
-    const session = this.sessionManager.getSession(sessionId);
-    if (!session) throw new Error(`Session not found with id "${sessionId}"`);
-    const runner =
-      this.sessionManager.getRunner(sessionId) || this.defaultRunner;
+    runner = runner || this.defaultRunner; // this.sessionManager.getRunner(sessionId)
     const pipelineSet = session.pipelineSet;
 
     // select the agent for generating a response
@@ -40,21 +33,34 @@ export class SessionRunner implements SessionRunnerPort {
     }
 
     // if input message, run input pipelines & save to history
+    let inputContext: InputState | undefined;
     if (message) {
-      let inputContext: InputState | undefined;
       if (pipelineSet?.input) {
         inputContext = await runner.runInputPipeline(message, pipelineSet);
-        if (inputContext.haltPipeline) return events; // TODO: maybe report why the input was dropped
+        if (inputContext.haltPipeline) {
+          return [
+            {
+              turnId: inputContext.id,
+              seq: 0,
+              type: "halted",
+              stage: "input",
+              reason: inputContext.haltReason ?? "Input rejected by pipeline",
+            },
+            { turnId: inputContext.id, seq: 1, type: "finished" },
+          ];
+        }
       }
       // save message to history
       session.post(inputContext?.processedInput || message);
     }
 
     // act() returns every event for the turn; the caller decides what to publish.
+    const turnId = inputContext?.id ?? crypto.randomUUID();
     const turnEvents = await runner.act(
       session.historyFor(agent),
       agent.participant,
       pipelineSet,
+      turnId,
     );
     events.push(...turnEvents);
 
@@ -63,22 +69,20 @@ export class SessionRunner implements SessionRunnerPort {
       if (event.type === "complete") session.post(event.response);
     }
 
-    events = await this.handleToolCalls(events, session, agent, runner);
+    events.push(...(await this.handleToolCalls(events, session, agent, runner)));
     // TODO: if type: "requires_follow_up", loop over again.
 
+    events.push({ turnId, seq: events.length, type: "finished" });
     return events;
   }
 
   async *runActStream(
-    sessionId: string,
+    session: ChatSession,
     message?: Message,
     agent?: Agent,
   ): AsyncGenerator<TurnEvent> {
     // find the session and runner
-    const session = this.sessionManager.getSession(sessionId);
-    if (!session) throw new Error(`Session not found with id "${sessionId}"`);
-    const runner =
-      this.sessionManager.getRunner(sessionId) || this.defaultRunner;
+    const runner = this.defaultRunner; // this.sessionManager.getRunner(sessionId)
     const pipelineSet = session.pipelineSet;
 
     // select the agent for generating a response
@@ -88,23 +92,38 @@ export class SessionRunner implements SessionRunnerPort {
     }
 
     // if input message, run input pipelines & save to history
+    let inputContext: InputState | undefined;
     if (message) {
-      let inputContext: InputState | undefined;
       if (pipelineSet?.input) {
         inputContext = await runner.runInputPipeline(message, pipelineSet);
-        if (inputContext.haltPipeline) return events; // TODO: maybe report why the input was dropped
+        if (inputContext.haltPipeline) {
+          yield {
+            turnId: inputContext.id,
+            seq: 0,
+            type: "halted",
+            stage: "input",
+            reason: inputContext.haltReason ?? "Input rejected by pipeline",
+          };
+          yield { turnId: inputContext.id, seq: 1, type: "finished" };
+          return;
+        }
       }
       // save message to history
       session.post(inputContext?.processedInput || message);
     }
 
+    const turnId = inputContext?.id ?? crypto.randomUUID();
+    let seq = 0;
     for await (const e of runner.actStream(
       session.historyFor(agent),
       agent.participant,
-      pipelineSet
+      pipelineSet,
+      turnId,
     )) {
+      seq = e.seq + 1;
       yield e;
     }
+    yield { turnId, seq, type: "finished" };
   }
 
   /**
@@ -113,7 +132,7 @@ export class SessionRunner implements SessionRunnerPort {
    *
    * @param turnEvents full list from `runner.act()`/`actStream()`; `tool_call`
    *   entries supply the calls, and its length gives new events a `seq` after
-   *   the turn's `complete` event.
+   *   the turn's events.
    */
   async handleToolCalls(
     turnEvents: TurnEvent[],

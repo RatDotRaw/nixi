@@ -1,5 +1,5 @@
 import type {
-  TurnContext,
+  TurnState,
   TurnPipelineStage,
 } from "dialogic/types";
 
@@ -13,7 +13,7 @@ export default class FilterBadWordStage implements TurnPipelineStage {
     this.terms = terms.sort((a, b) => a.length - b.length);
   }
 
-  run(ctx: TurnContext): Promise<TurnContext> {
+  run(ctx: TurnState): Promise<TurnState> {
     const sentence: string = ctx.response?.content || ctx.rawResponse || "";
     if (!ctx.response?.content) return Promise.resolve(ctx);
 
@@ -21,7 +21,7 @@ export default class FilterBadWordStage implements TurnPipelineStage {
     return Promise.resolve(ctx);
   }
 
-  runStream(ctx: TurnContext): Promise<TurnContext> {
+  runStream(ctx: TurnState): Promise<TurnState> {
     const sentence: string = ctx.response?.content || ctx.rawResponse || "";
     if (!ctx.response?.content) return Promise.resolve(ctx);
 

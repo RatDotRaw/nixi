@@ -1,10 +1,10 @@
 // To run: arecord -f S16_LE -r 16000 -c 1 | npx tsx main_voice.ts
 
 import { readSync } from "node:fs";
-import { InMemToolRegistry } from "./application/InMemToolRegistry";
+import { InMemToolRegistry } from "./src/core/tools/In-mem-registry";
 import { APIFactory, BaseAPI } from "dialogic/api";
 import { mem, type Participant, Role } from "dialogic";
-import { Nixi } from "./nixi/nixi_agent";
+import { Nixi } from "./src/nixi/nixi_agent";
 
 const LEMONADE_WS =
   "ws://localhost:13305/realtime?model=Moonshine-Small-Streaming";

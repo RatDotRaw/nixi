@@ -1,5 +1,5 @@
 // -- DOMAIN = pure data shapes -----------------------------------------------
-// They describe **what** data flows through the system. 
+// They describe **what** data flows through the system.
 // No methods, no logic, no imports, only fields.
 // Think of them like blueprints for envelopes moving between parts of the app.
 //
@@ -7,16 +7,30 @@
 // a RPCRequest looks the same whether it came from RabbitMQ or stdin.
 // ----------------------------------------------------------------------------
 
-import type { Method, MethodMap, RpcResponse } from "./rpc.types";
+import type z from "zod";
+import type { RpcRequestBaseSchema } from "./domain.schemas";
 
 export type Priority = "critical" | "high" | "medium" | "low" | "lowest";
+type RpcId = string | number;
 
+export type RpcRequest = z.infer<typeof RpcRequestBaseSchema>;
 
-// A request bundled with its reply callback.
-// Used internally by PriorityConsumer to know *where* to send the response.
-export interface Task {
-  message: MethodMap<Method>,
-  replyTo: (response: RpcResponse) => Promise<void>;
+export type RpcResponse =
+  | {
+    id: RpcId;
+    result: unknown;
+  }
+  | {
+    id: RpcId;
+    error: {
+      code: number;
+      message: string;
+      data?: unknown;
+    };
+  };
+
+export interface RpcError {
+  code: number;
+  message: string;
+  data?: unknown;
 }
-
-export type 
