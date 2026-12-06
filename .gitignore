@@ -147,3 +147,7 @@ vite.config.ts.timestamp-*
 
 # Turbo Repo
 .turbo
+
+# Local data (keep folder only)
+/data/*
+!/data/.gitkeep
