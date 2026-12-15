@@ -1,7 +1,9 @@
 # nixi
 
-Voice- and chat-driven AI assistant agent. Runs locally with Ollama, integrates with a
-Godot frontend via RabbitMQ. Follows a hexagonal architecture (types → application → adapters).
+> Very much a work in progress with tons of missing features
+
+Voice- and chat-driven AI assistant agent. Runs locally with OpanAI compatible API, integrates with a
+a front-end via RabbitMQ, WebSocket or CLI. Follows a hexagonal architecture (types → application → adapters).
 
 ## Modes
 
@@ -12,8 +14,9 @@ Godot frontend via RabbitMQ. Follows a hexagonal architecture (types → applica
 ## TODO
 
 ### General
-
-- [x] **Pause protocol.**
+- [ ] Create participant manager
+- [ ] Refactor pipeline stages to new session format.
+- [ ] **Pause protocol.**
   Nixi is unaware of Godot's rendering state, new messages get processed immediately
   even if Godot is still rendering the previous one. Implement a signal so Nixi knows
   when it's safe to compute the next response.
@@ -21,6 +24,13 @@ Godot frontend via RabbitMQ. Follows a hexagonal architecture (types → applica
   - [ ] **Accumulate responses:**
     While waiting, responses should be buffered/combined. STT should keep accumulating
     until Nixi is ready.
+
+### API  
+
+- [ ] Create CRUD operations for participants/agents
+- [ ] Create CRUD operations for Sessions (blocked by participant manager)
+- [X] Create act operation for agent sessions
+- [ ] Create actStrean operation for agent session
 
 ### Voice (TTS)
 
@@ -31,8 +41,8 @@ Godot frontend via RabbitMQ. Follows a hexagonal architecture (types → applica
 
 ### Speech recognition (STT)
 
-- [ ] On load, request Lemonade server to load the model
-- [ ] Add small delay before considering speech done
+- [ ] On startup, request Llama-voice server to load the model
+- [ ] Add small de-bounce to STT before considering speech done
   Currently any pause in speaking triggers a new request, no room to breathe.
 
 ### Tools
@@ -42,6 +52,7 @@ Godot frontend via RabbitMQ. Follows a hexagonal architecture (types → applica
 - [ ] **Conditional enable v1** only enable tools on keyword match to save tokens
 - [ ] **Conditional enable v2** tools that depend on external services (e.g. OBS
   WebSocket) disable themselves if the endpoint is unavailable
+- [ ] Implement MCP protocol
 
 ### LLM API
 
