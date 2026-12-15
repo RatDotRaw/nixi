@@ -7,13 +7,14 @@ a front-end via RabbitMQ, WebSocket or CLI. Follows a hexagonal architecture (ty
 
 ## Modes
 
-- **CLI** (`main_cmd.ts`) — interactive chat loop
-- **RabbitMQ** (`main_rabbitmq.ts`) — message-queue driven, paired with a Godot client
+- **CLI** (`main_cmd.ts`) — simple interactive chat loop
+- **RabbitMQ** (`main_rabbitmq.ts`) — message-queue driven, paired with a client
 - **Voice** (`main_voice.ts`) — streaming STT via Lemonade WebSocket + TTS output pipeline
 
 ## TODO
 
 ### General
+- [ ] Refactor main_voice.ts to use new sessions and message API.
 - [ ] Create participant manager
 - [ ] Refactor pipeline stages to new session format.
 - [ ] **Pause protocol.**
